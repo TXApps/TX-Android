@@ -1,0 +1,171 @@
+name: Build TX Android (8.1 Go)
+
+on:
+  workflow_dispatch:
+    inputs:
+      device:
+        description: "Target device"
+        type: choice
+        default: rpi3b_plus
+        options: [all, rpi3b_plus, rpi3a_plus, rpi_cm3, rpi_zero2w]
+      variant:
+        description: "Build variant"
+        type: choice
+        default: userdebug
+        options: [userdebug, eng]
+      aosp_branch:
+        description: "AOSP branch/tag (Android 8.1)"
+        type: string
+        default: android-8.1.0_r81
+      kernel_branch:
+        description: "raspberrypi/linux branch"
+        type: string
+        default: rpi-4.14.y
+      publish_release:
+        description: "Publish a GitHub Release with the images"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+jobs:
+  matrix:
+    runs-on: ubuntu-22.04
+    outputs:
+      devices: ${{ steps.m.outputs.devices }}
+    steps:
+      - id: m
+        env:
+          DEVICE: ${{ inputs.device }}
+        run: |
+          if [ "$DEVICE" = "all" ]; then
+            echo 'devices=["rpi3b_plus","rpi3a_plus","rpi_cm3","rpi_zero2w"]' >> "$GITHUB_OUTPUT"
+          else
+            echo "devices=[\"$DEVICE\"]" >> "$GITHUB_OUTPUT"
+          fi
+
+  build:
+    needs: matrix
+    runs-on: ubuntu-22.04
+    timeout-minutes: 360
+    strategy:
+      fail-fast: false
+      matrix:
+        device: ${{ fromJSON(needs.matrix.outputs.devices) }}
+    env:
+      AOSP_BRANCH: ${{ inputs.aosp_branch }}
+      KERNEL_BRANCH: ${{ inputs.kernel_branch }}
+      VARIANT: ${{ inputs.variant }}
+      DEVICE: ${{ matrix.device }}
+    steps:
+      - name: Free disk space (AOSP needs ~80 GB with a shallow sync)
+        uses: easimon/maximize-build-space@master
+        with:
+          root-reserve-mb: 4096
+          swap-size-mb: 8192
+          remove-dotnet: "true"
+          remove-android: "true"
+          remove-haskell: "true"
+          remove-codeql: "true"
+          remove-docker-images: "true"
+
+      - uses: actions/checkout@v4
+
+      - name: Host dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gcc-9 gcc-9-arm-linux-gnueabihf gcc-arm-linux-gnueabihf bc bison flex \
+            libssl-dev libelf-dev dosfstools fdisk xz-utils rsync git curl python3 libncurses-dev
+          mkdir -p "$HOME/bin"
+          curl -fsSL https://storage.googleapis.com/git-repo-downloads/repo -o "$HOME/bin/repo"
+          chmod +x "$HOME/bin/repo"
+          echo "$HOME/bin" >> "$GITHUB_PATH"
+          git config --global user.name  "TX Android CI"
+          git config --global user.email "ci@txandroid.local"
+          git config --global color.ui false
+
+      - name: Restore ccache
+        uses: actions/cache/restore@v4
+        with:
+          path: ccache
+          key: ccache-${{ matrix.device }}-${{ github.run_id }}
+          restore-keys: ccache-${{ matrix.device }}-
+
+      - name: Build kernel
+        run: scripts/build-kernel.sh "$GITHUB_WORKSPACE/work"
+
+      - name: Fetch firmware
+        run: scripts/fetch-firmware.sh "$GITHUB_WORKSPACE/work" "$DEVICE"
+
+      - name: Sync AOSP (shallow)
+        run: |
+          mkdir -p aosp ccache
+          cd aosp
+          repo init -u https://android.googlesource.com/platform/manifest -b "$AOSP_BRANCH" --depth=1 --no-tags
+          repo sync -c -j8 --no-tags --no-clone-bundle --force-sync --optimized-fetch --retry-fetches=5
+
+      - name: Check the AOSP tree has everything the device tree needs
+        working-directory: aosp
+        run: |
+          missing=0
+          for p in external/swiftshader hardware/libhardware/modules/gralloc hardware/libhardware/modules/hwcomposer \
+                   hardware/broadcom/wlan external/tinyalsa hardware/interfaces/graphics/composer/2.1 \
+                   build/target/product/go_defaults.mk; do
+            if [ -e "$p" ]; then echo "ok      $p"; else echo "MISSING $p"; missing=1; fi
+          done
+          [ -e build/target/product/go_defaults_512.mk ] && echo "info    go_defaults_512.mk present (used by 512 MB devices)" \
+                                                          || echo "info    go_defaults_512.mk absent, 512 MB devices use go_defaults.mk + low_ram"
+          [ "$missing" = 0 ] || { echo "::error::The synced AOSP branch lacks modules this port relies on (see MISSING above). Try another 8.1 tag."; exit 1; }
+
+      - name: Add TX Android device + vendor trees
+        run: |
+          rm -rf aosp/device/txandroid aosp/vendor/txandroid
+          mkdir -p aosp/device aosp/vendor
+          cp -a device/txandroid aosp/device/txandroid
+          cp -a vendor/txandroid aosp/vendor/txandroid
+
+      - name: Build container image
+        run: docker build -t txandroid-builder docker
+
+      - name: Build Android (stops before the 6 h job limit; re-run to resume with a warm ccache)
+        run: |
+          timeout 330m docker run --rm \
+            -v "$GITHUB_WORKSPACE/aosp:/aosp" \
+            -v "$GITHUB_WORKSPACE/ccache:/ccache" \
+            -v "$GITHUB_WORKSPACE/scripts:/scripts:ro" \
+            -e JOBS=$(( $(nproc) + 1 )) \
+            txandroid-builder \
+            /scripts/build-aosp.sh "tx_${DEVICE}" "$VARIANT"
+
+      - name: Save ccache
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: ccache
+          key: ccache-${{ matrix.device }}-${{ github.run_id }}
+
+      - name: Assemble SD card image
+        run: |
+          scripts/mkimg.sh "$DEVICE" \
+            "aosp/out/target/product/$DEVICE" \
+            "work/kernel-out" \
+            "work/rpi-firmware" \
+            "$GITHUB_WORKSPACE/dist"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: TX-Android-8.1-Go-${{ matrix.device }}
+          path: dist/*.img.xz
+          compression-level: 0
+
+      - name: Publish release
+        if: ${{ inputs.publish_release }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="tx-android-8.1-go-${{ github.run_number }}"
+          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" \
+            --title "TX Android 8.1 Go #${{ github.run_number }}" \
+            --notes "Android 8.1 Go for Raspberry Pi 3A+/3B+/CM3/Zero 2 W"
+          gh release upload "$TAG" dist/*.img.xz --clobber

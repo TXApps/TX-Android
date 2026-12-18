@@ -1,0 +1,55 @@
+#!/usr/bin/env bash
+# Cross-builds the Raspberry Pi kernel for TX Android (runs on the CI host, not in the AOSP container).
+# Usage: scripts/build-kernel.sh <workdir>   -> <workdir>/kernel-out/{arch/arm/boot/zImage,dts,...}
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+WORK="$(realpath -m "${1:?usage: build-kernel.sh <workdir>}")"
+BRANCH="${KERNEL_BRANCH:-rpi-4.14.y}"
+OUT="$WORK/kernel-out"
+SRC="$WORK/linux"
+
+mkdir -p "$WORK"
+[ -d "$SRC" ] || git clone --depth=1 -b "$BRANCH" https://github.com/raspberrypi/linux "$SRC"
+
+# 4.14 is old: build it with GCC 9 (newer host/cross compilers break the 4.14 tree).
+CROSS="${CROSS_COMPILE:-arm-linux-gnueabihf-}"
+CC_BIN="${KERNEL_CC:-${CROSS}gcc-9}"
+HOSTCC_BIN="${KERNEL_HOSTCC:-gcc-9}"
+command -v "$CC_BIN" >/dev/null || { CC_BIN="${CROSS}gcc"; echo "WARN: gcc-9 cross compiler not found, using $CC_BIN"; }
+command -v "$HOSTCC_BIN" >/dev/null || { HOSTCC_BIN=gcc; echo "WARN: gcc-9 not found, using host gcc"; }
+KMAKE=(make -C "$SRC" O="$OUT" ARCH=arm CROSS_COMPILE="$CROSS" CC="$CC_BIN" HOSTCC="$HOSTCC_BIN" HOSTCFLAGS="-fcommon")
+
+"$ROOT/scripts/gen-dts.sh" "$SRC/arch/arm/boot/dts"
+
+"${KMAKE[@]}" bcm2709_defconfig
+(cd "$SRC" && scripts/kconfig/merge_config.sh -m -O "$OUT" "$OUT/.config" \
+    "$ROOT/device/txandroid/rpi3-common/kernel/tx_rpi3.fragment")
+"${KMAKE[@]}" olddefconfig
+
+# merge_config silently drops symbols that do not exist on this branch; fail on the ones Android cannot live without.
+need_y="ANDROID_BINDER_IPC ASHMEM SYNC_FILE SECURITY_SELINUX FB_BCM2708 CFG80211 BT_HCIUART"
+need_m="BRCMFMAC BRCMUTIL"
+bad=0
+for s in $need_y; do grep -q "^CONFIG_${s}=y" "$OUT/.config" && echo "  [ok]      CONFIG_${s}=y" || { echo "  [MISSING] CONFIG_${s}=y"; bad=1; }; done
+for s in $need_m; do grep -q "^CONFIG_${s}=m" "$OUT/.config" && echo "  [ok]      CONFIG_${s}=m" || { echo "  [MISSING] CONFIG_${s}=m"; bad=1; }; done
+grep -q "^CONFIG_ANDROID_BINDER_IPC_32BIT=y" "$OUT/.config" && { echo "  [WRONG]   CONFIG_ANDROID_BINDER_IPC_32BIT must be off for Android 8"; bad=1; }
+grep -q '^CONFIG_ANDROID_BINDER_DEVICES=.*hwbinder' "$OUT/.config" || { echo "  [WRONG]   binder devices must include hwbinder,vndbinder"; bad=1; }
+[ "$bad" = 0 ] || { echo "ERROR: kernel config is missing required Android options"; exit 1; }
+
+"${KMAKE[@]}" -j"$(nproc)" zImage modules dtbs
+"${KMAKE[@]}" modules_install INSTALL_MOD_PATH="$OUT/mod" INSTALL_MOD_STRIP=1
+
+# Stage the Wi-Fi modules where the AOSP build installs them to /vendor/lib/modules
+STAGE="$ROOT/vendor/txandroid/modules"
+rm -rf "$STAGE"; mkdir -p "$STAGE"
+for m in brcmutil brcmfmac; do
+  f="$(find "$OUT/mod" -name "$m.ko" | head -n1)"
+  [ -n "$f" ] || { echo "ERROR: $m.ko was not built"; exit 1; }
+  cp "$f" "$STAGE/"
+done
+
+for d in bcm2710-rpi-3-b-plus bcm2710-rpi-3-a-plus bcm2710-rpi-cm3 bcm2710-rpi-zero-2-w; do
+  [ -f "$OUT/arch/arm/boot/dts/$d.dtb" ] || { echo "ERROR: $d.dtb was not built"; exit 1; }
+done
+echo "Kernel build done: $OUT/arch/arm/boot/zImage"

@@ -1,0 +1,27 @@
+# Bluetooth
+ro.rfkilldisabled=1
+
+# Display / graphics (software GLES via SwiftShader)
+ro.hardware.egl=swiftshader
+ro.opengles.version=131072
+ro.sf.lcd_density=160
+
+# GPS
+ro.kernel.android.gps=ttyACM0
+
+# Media
+persist.media.treble_omx=false
+
+# Memory
+ro.config.max_starting_bg=4
+
+# Storage: the stock Raspberry Pi kernel has no sdcardfs, Android falls back to FUSE
+ro.sys.sdcardfs=false
+
+# Wifi
+wifi.interface=wlan0
+
+# TX Android
+ro.tx.name=TX Android
+ro.tx.version=1.0
+persist.sys.timezone=Europe/Istanbul

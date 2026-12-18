@@ -1,6 +1,5 @@
-<p align="center">
+
 ![TX Android Logo](docs/logo.jpg)
-</p>
 
 <h3 align="center">Android 8.1 Go for the Raspberry Pi 3 family</h3>
 

@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/logo.jpg" alt="TX Android" width="520">
+  <img src="tx_android/docs/logo.jpg" alt="TX Android" width="520">
 </p>
 
 <h3 align="center">Android 8.1 Go for the Raspberry Pi 3 family</h3>

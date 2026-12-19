@@ -20,14 +20,32 @@ mkdir -p "$WORK"
 DST="$ROOT/vendor/txandroid/firmware/brcm"
 rm -rf "$ROOT/vendor/txandroid/firmware"; mkdir -p "$DST"
 
-# Wi-Fi: <name>.bin / .txt / .clm_blob (symlinks are dereferenced)
+# Wi-Fi. For every <fw> in WIFI_FW stage <fw>.bin (required), <fw>.txt and <fw>.clm_blob (optional) under the generic
+# names the 4.14 brcmfmac driver requests. In the repo the generic .bin names are Debian-alternatives symlinks that
+# point at files that do not exist (e.g. brcmfmac43455-sdio.bin -> ../cypress/cyfmac43455-sdio.bin), so each file is
+# looked up in this order and the first one that really exists wins:
+#   1. board specific  brcm/<fw>.<WIFI_FW_BOARD>.<ext>      (only if WIFI_FW_BOARD is set in device.conf)
+#   2. generic         brcm/<fw>.<ext>
+#   3. cypress         cypress/cyfmac<chip>.<ext> and cypress/cyfmac<chip>-standard.<ext>
+FWDIR="$WORK/firmware-nonfree/debian/config/brcm80211"
 for fw in ${WIFI_FW:-}; do
-  n=0
-  while IFS= read -r f; do cp -L "$f" "$DST/"; n=$((n+1)); done \
-    < <(find "$WORK/firmware-nonfree/debian/config/brcm80211/brcm" \( -type f -o -type l \) -name "${fw}.*" )
-  [ "$n" -gt 0 ] || { echo "ERROR: no Wi-Fi firmware ${fw}.* found in RPi-Distro/firmware-nonfree (bullseye)"; exit 1; }
-  [ -s "$DST/${fw}.bin" ] || { echo "ERROR: ${fw}.bin is missing or a dangling symlink"; exit 1; }
-  echo "Wi-Fi firmware ${fw}: $n file(s)"
+  cy="cyfmac${fw#brcmfmac}"
+  for ext in bin txt clm_blob; do
+    src=""
+    for cand in ${WIFI_FW_BOARD:+"$FWDIR/brcm/${fw}.${WIFI_FW_BOARD}.${ext}"} \
+                "$FWDIR/brcm/${fw}.${ext}" \
+                "$FWDIR/cypress/${cy}.${ext}" \
+                "${FWDIR}/cypress/${cy%-sdio}-sdio-standard.${ext}"; do
+      [ -e "$cand" ] && { src="$cand"; break; }     # -e follows symlinks, so dangling ones are skipped
+    done
+    if [ -n "$src" ]; then
+      cp -L "$src" "$DST/${fw}.${ext}"; echo "Wi-Fi  ${fw}.${ext}  <- ${src#"$FWDIR"/}"
+    elif [ "$ext" = bin ]; then
+      echo "ERROR: no usable ${fw}.bin in RPi-Distro/firmware-nonfree (bullseye)"; exit 1
+    else
+      echo "note   ${fw}.${ext} not available (optional)"
+    fi
+  done
 done
 
 # Bluetooth patch RAM files (.hcd)

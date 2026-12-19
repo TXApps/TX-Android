@@ -39,6 +39,15 @@ LOOP="$(sudo losetup -fP --show "$IMG")"
 cleanup() { mountpoint -q "$DEST/mnt-boot" 2>/dev/null && sudo umount "$DEST/mnt-boot" || true; sudo losetup -d "$LOOP" 2>/dev/null || true; }
 trap cleanup EXIT
 
+# the /dev/loopXpN nodes can show up a moment after losetup returns
+sudo udevadm settle 2>/dev/null || true
+for _ in $(seq 1 20); do
+  [ -b "${LOOP}p4" ] && break
+  sudo partprobe "$LOOP" 2>/dev/null || true
+  sleep 0.5
+done
+[ -b "${LOOP}p4" ] || { echo "ERROR: partition devices of $LOOP did not appear"; exit 1; }
+
 sudo mkfs.vfat -F 32 -n TXBOOT "${LOOP}p1"
 sudo dd if="$PRODUCT_OUT/system.img" of="${LOOP}p2" bs=4M conv=fsync status=none
 sudo dd if="$PRODUCT_OUT/vendor.img" of="${LOOP}p3" bs=4M conv=fsync status=none

@@ -11,4 +11,13 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         libncurses5-dev squashfs-tools pngcrush schedtool liblz4-tool \
  && rm -rf /var/lib/apt/lists/*
 
+# Android 8.x builds Java with Jack. The Jack server and its client talk TLS 1.0/1.1 over localhost with a
+# self-signed certificate, but current OpenJDK 8 updates disable TLSv1/TLSv1.1 (and 3DES) by default, which makes
+# the build die with "SSL error when connecting to the Jack server". Re-enable them for this build container only.
+RUN for f in $(find /etc/java-8-openjdk /usr/lib/jvm -name java.security 2>/dev/null); do \
+        sed -i -e 's/TLSv1\.1, //' -e 's/TLSv1, //' -e 's/3DES_EDE_CBC, //' "$f"; \
+    done \
+ && jrunscript -e "print(java.security.Security.getProperty('jdk.tls.disabledAlgorithms'))" \
+ && ! jrunscript -e "print(java.security.Security.getProperty('jdk.tls.disabledAlgorithms'))" | grep -q "TLSv1"
+
 WORKDIR /aosp

@@ -22,6 +22,13 @@ KMAKE=(make -C "$SRC" O="$OUT" ARCH=arm CROSS_COMPILE="$CROSS" CC="$CC_BIN" HOST
 
 "$ROOT/scripts/gen-dts.sh" "$SRC/arch/arm/boot/dts"
 
+# Host-tool fix: scripts/selinux/{genheaders,mdp} include security/selinux/include/classmap.h, which stops the
+# build with "#error New address family defined" when the HOST glibc's PF_MAX (46 on Ubuntu 22.04+) is bigger than
+# the 44 the 4.14 tree knows. The guard is only a sanity check for the host tools; the kernel's own AF_MAX is 44.
+CLASSMAP="$SRC/security/selinux/include/classmap.h"
+sed -i 's|^#error New address family defined, please update secclass_map\.|/* TX Android: guard disabled, newer host glibc reports a larger PF_MAX than 4.14 knows */|' "$CLASSMAP"
+if grep -q '^#error New address family defined' "$CLASSMAP"; then echo "ERROR: could not patch $CLASSMAP"; exit 1; fi
+
 "${KMAKE[@]}" bcm2709_defconfig
 (cd "$SRC" && scripts/kconfig/merge_config.sh -m -O "$OUT" "$OUT/.config" \
     "$ROOT/device/txandroid/rpi3-common/kernel/tx_rpi3.fragment")

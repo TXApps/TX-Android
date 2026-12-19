@@ -134,7 +134,7 @@ docs/                           Logo
 - Android-x86 project: GPS HAL
 
 TX Android's own files are licensed under the Apache License 2.0. The Linux kernel is GPL-2.0 and the firmware files
-keep their own licenses; see [`NOTICE`](NOTICE).
+keep their own licenses; see [`NOTICE`](tx_android/NOTICE).
 
 *Android is a trademark of Google LLC. Raspberry Pi is a trademark of Raspberry Pi Ltd. TX Android is an unofficial
 community project and is not affiliated with or endorsed by either.*

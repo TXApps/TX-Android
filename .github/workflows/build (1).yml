@@ -83,6 +83,7 @@ jobs:
 
       - name: Disk report + swap in the workspace volume
         run: |
+          echo "JOB_START=$(date +%s)" >> "$GITHUB_ENV"
           df -h / /mnt "$GITHUB_WORKSPACE" || true
           sudo fallocate -l 8G "$GITHUB_WORKSPACE/.swapfile"
           sudo chmod 600 "$GITHUB_WORKSPACE/.swapfile"
@@ -152,14 +153,20 @@ jobs:
       - name: Build Android (stops before the 6 h job limit; re-run to resume with a warm ccache)
         run: |
           mkdir -p "$GITHUB_WORKSPACE/ctmp" && chmod 1777 "$GITHUB_WORKSPACE/ctmp"
-          timeout 330m docker run --rm \
+          # The job is killed at 360 min. Stop the build ~25 min earlier so "Save ccache" can still run.
+          # The timeout runs inside the container, so the build really stops (killing only the docker client would not).
+          REMAIN=$(( 335*60 - ($(date +%s) - JOB_START) ))
+          echo "Build time budget: $(( REMAIN / 60 )) min"
+          [ "$REMAIN" -gt 900 ] || { echo "::error::not enough job time left to build"; exit 1; }
+          docker run --rm \
             -v "$GITHUB_WORKSPACE/ctmp:/tmp" \
             -v "$GITHUB_WORKSPACE/aosp:/aosp" \
             -v "$GITHUB_WORKSPACE/ccache:/ccache" \
             -v "$GITHUB_WORKSPACE/tx_android/scripts:/scripts:ro" \
             -e JOBS=$(( $(nproc) + 1 )) \
             txandroid-builder \
-            /scripts/build-aosp.sh "tx_${DEVICE}" "$VARIANT"
+            timeout "${REMAIN}s" /scripts/build-aosp.sh "tx_${DEVICE}" "$VARIANT" \
+            || { rc=$?; [ "$rc" = 124 ] && echo "::warning::Time budget reached. The ccache is saved; run the workflow again to continue."; exit $rc; }
 
       - name: Save ccache
         if: always()

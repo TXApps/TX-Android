@@ -16,7 +16,9 @@ export ANDROID_JACK_VM_ARGS="-Dfile.encoding=UTF-8 -XX:+TieredCompilation -Xmx3g
 export JACK_SERVER_VM_ARGUMENTS="$ANDROID_JACK_VM_ARGS"
 ulimit -n 4096 || true
 
-prebuilts/misc/linux-x86/ccache/ccache -M 30G >/dev/null 2>&1 || true
+# GitHub's Actions cache is limited to ~10 GB per repository, so keep the (compressed) ccache well under that.
+export CCACHE_COMPRESS=1
+prebuilts/misc/linux-x86/ccache/ccache -M "${CCACHE_MAX:-7G}" >/dev/null 2>&1 || true
 
 # envsetup/lunch are not nounset-clean
 source build/envsetup.sh

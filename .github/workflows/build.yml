@@ -59,11 +59,16 @@ jobs:
       VARIANT: ${{ inputs.variant }}
       DEVICE: ${{ matrix.device }}
     steps:
-      - name: Free disk space (AOSP needs ~80 GB with a shallow sync)
+      # AOSP needs ~100 GB with a shallow sync + build. This merges the free space of / and /mnt into the
+      # workspace volume. The root filesystem keeps a generous reserve because apt, Docker and the kernel
+      # toolchain live there; a small reserve (plus a big swap file) made `apt-get update` fail with
+      # "No space left on device". Swap is created separately below, inside the big workspace volume.
+      - name: Free disk space
         uses: easimon/maximize-build-space@master
         with:
-          root-reserve-mb: 4096
-          swap-size-mb: 8192
+          root-reserve-mb: 12288
+          temp-reserve-mb: 1024
+          swap-size-mb: 1024
           remove-dotnet: "true"
           remove-android: "true"
           remove-haskell: "true"
@@ -71,6 +76,15 @@ jobs:
           remove-docker-images: "true"
 
       - uses: actions/checkout@v4
+
+      - name: Disk report + swap in the workspace volume
+        run: |
+          df -h / /mnt "$GITHUB_WORKSPACE" || true
+          sudo fallocate -l 8G "$GITHUB_WORKSPACE/../swapfile"
+          sudo chmod 600 "$GITHUB_WORKSPACE/../swapfile"
+          sudo mkswap "$GITHUB_WORKSPACE/../swapfile" >/dev/null
+          sudo swapon "$GITHUB_WORKSPACE/../swapfile"
+          free -h
 
       - name: Host dependencies
         run: |

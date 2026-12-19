@@ -3,8 +3,8 @@
 # The including device makefile sets TX_RAM_MB (512 or 1024) before inheriting this file.
 #
 
-LOCAL_PATH := device/txandroid/rpi3-common
-DEVICE_PACKAGE_OVERLAYS += $(LOCAL_PATH)/overlay
+TX_COMMON_PATH := device/txandroid/rpi3-common
+DEVICE_PACKAGE_OVERLAYS := $(DEVICE_PACKAGE_OVERLAYS) $(TX_COMMON_PATH)/overlay
 
 $(call inherit-product, $(SRC_TARGET_DIR)/product/full_base.mk)
 
@@ -125,11 +125,11 @@ PRODUCT_PACKAGES += \
 
 # Ramdisk (init.rpi3.rc, fstab.rpi3, ueventd.rpi3.rc)
 PRODUCT_COPY_FILES += \
-    $(call find-copy-subdir-files,*,$(LOCAL_PATH)/ramdisk,root)
+    $(call find-copy-subdir-files,*,$(TX_COMMON_PATH)/ramdisk,root)
 
 # Vendor prebuilts (HIDL manifest, audio policy, media profiles, wpa_supplicant config)
 PRODUCT_COPY_FILES += \
-    $(call find-copy-subdir-files,*,$(LOCAL_PATH)/prebuilt/vendor,vendor)
+    $(call find-copy-subdir-files,*,$(TX_COMMON_PATH)/prebuilt/vendor,vendor)
 
 # Media codecs
 PRODUCT_COPY_FILES += \

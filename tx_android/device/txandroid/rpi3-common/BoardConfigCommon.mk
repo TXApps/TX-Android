@@ -4,7 +4,9 @@
 # Based on the LineageOS 15.1 Raspberry Pi 3 device tree (Apache-2.0), see NOTICE.
 #
 
-LOCAL_PATH := device/txandroid/rpi3-common
+# Do not use LOCAL_PATH here: other makefiles overwrite it, and "+=" on a not-yet-defined variable would make it lazily
+# expanded (it then resolves to build/core at use time: "build/core/system.prop missing").
+TX_COMMON_PATH := device/txandroid/rpi3-common
 
 # Platform. BCM2710/BCM2837 are 64-bit capable, but the userspace is built as 32-bit ARM
 # (Android Go on 512 MB / 1 GB devices).
@@ -29,8 +31,8 @@ TARGET_USES_64_BIT_BINDER := true
 USE_XML_AUDIO_POLICY_CONF := 1
 
 # Bluetooth (BCM43xx on PL011 /dev/ttyAMA0)
-BOARD_BLUETOOTH_BDROID_BUILDCFG_INCLUDE_DIR := $(LOCAL_PATH)/bluetooth
-BOARD_CUSTOM_BT_CONFIG := $(LOCAL_PATH)/bluetooth/vnd_rpi3.txt
+BOARD_BLUETOOTH_BDROID_BUILDCFG_INCLUDE_DIR := $(TX_COMMON_PATH)/bluetooth
+BOARD_CUSTOM_BT_CONFIG := $(TX_COMMON_PATH)/bluetooth/vnd_rpi3.txt
 BOARD_HAVE_BLUETOOTH := true
 BOARD_HAVE_BLUETOOTH_BCM := true
 
@@ -58,7 +60,7 @@ TARGET_USERIMAGES_SPARSE_EXT_DISABLED := true
 TARGET_USERIMAGES_USE_EXT4 := true
 
 # SELinux (the kernel cmdline boots permissive, see scripts/mkimg.sh)
-BOARD_SEPOLICY_DIRS += $(LOCAL_PATH)/sepolicy
+BOARD_SEPOLICY_DIRS := $(BOARD_SEPOLICY_DIRS) $(TX_COMMON_PATH)/sepolicy
 
 # Wi-Fi (brcmfmac / nl80211)
 BOARD_WLAN_DEVICE := bcmdhd
@@ -69,4 +71,4 @@ BOARD_WPA_SUPPLICANT_PRIVATE_LIB := lib_driver_cmd_$(BOARD_WLAN_DEVICE)
 WPA_SUPPLICANT_VERSION := VER_0_8_X
 
 # System properties
-TARGET_SYSTEM_PROP += $(LOCAL_PATH)/system.prop
+TARGET_SYSTEM_PROP := $(TARGET_SYSTEM_PROP) $(TX_COMMON_PATH)/system.prop

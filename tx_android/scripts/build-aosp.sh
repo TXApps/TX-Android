@@ -8,6 +8,11 @@ VARIANT="${2:-userdebug}"
 
 cd /aosp
 export LC_ALL=C
+# A bare `docker run` has no USER/LOGNAME/HOME user variables; the Jack wrapper (out/host/linux-x86/bin/jack) reads
+# $USER under `set -u` and dies with "USER: unbound variable".
+export USER="${USER:-root}"
+export LOGNAME="${LOGNAME:-$USER}"
+export HOME="${HOME:-/root}"
 export USE_CCACHE=1
 export CCACHE_DIR=/ccache
 export ALLOW_MISSING_DEPENDENCIES=true

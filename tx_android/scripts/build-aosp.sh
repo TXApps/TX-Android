@@ -17,7 +17,7 @@ export USE_CCACHE=1
 export CCACHE_DIR=/ccache
 export ALLOW_MISSING_DEPENDENCIES=true
 # Android 8.1 still compiles Java with Jack; keep its server inside the CI runner's RAM
-export ANDROID_JACK_VM_ARGS="-Dfile.encoding=UTF-8 -XX:+TieredCompilation -Xmx2g"
+export ANDROID_JACK_VM_ARGS="-Dfile.encoding=UTF-8 -XX:+TieredCompilation -Xmx4g"
 export JACK_SERVER_VM_ARGUMENTS="$ANDROID_JACK_VM_ARGS"
 ulimit -n 4096 || true
 

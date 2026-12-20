@@ -20,7 +20,7 @@ without owning a build machine.
   service tuning), so it stays usable on a 512 MB board.
 - **One device tree, four boards**: a shared `rpi3-common` tree plus a thin per-board layer.
 - **Fully automated build**: one workflow builds the kernel, fetches firmware, builds Android and produces a flashable SD card image.
-- **Custom boot animation**: the TX Android logo, generated from the artwork in `docs/logo.jpg`.
+- **Custom boot animation**: the TX Android logo, generated from the artwork in `tx_android/docs/logo.jpg`.
 
 > **Status: experimental, not yet built or booted.**
 > The device trees, kernel configuration, scripts and workflow are written and syntax-checked, but a full AOSP build

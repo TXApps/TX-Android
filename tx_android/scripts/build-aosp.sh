@@ -17,7 +17,7 @@ export USE_CCACHE=1
 export CCACHE_DIR=/ccache
 export ALLOW_MISSING_DEPENDENCIES=true
 # Android 8.1 still compiles Java with Jack; keep its server inside the CI runner's RAM
-export ANDROID_JACK_VM_ARGS="-Dfile.encoding=UTF-8 -XX:+TieredCompilation -Xmx3g"
+export ANDROID_JACK_VM_ARGS="-Dfile.encoding=UTF-8 -XX:+TieredCompilation -Xmx2g"
 export JACK_SERVER_VM_ARGUMENTS="$ANDROID_JACK_VM_ARGS"
 ulimit -n 4096 || true
 
@@ -30,4 +30,6 @@ source build/envsetup.sh
 lunch "${PRODUCT}-${VARIANT}"
 
 # system + vendor partitions and the ramdisk that the Pi firmware boots next to the kernel
-make -j"${JOBS:-4}" systemimage vendorimage ramdisk
+# WITH_DEXPREOPT=false: the host dex2oatd cannot load the boot image it just built inside the container
+# ("ANDROID_DATA not set and /data does not exist"). Without preopt the device compiles on first boot.
+make -j"${JOBS:-4}" WITH_DEXPREOPT=false systemimage vendorimage ramdisk

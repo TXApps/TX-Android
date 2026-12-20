@@ -85,7 +85,7 @@ jobs:
         run: |
           echo "JOB_START=$(date +%s)" >> "$GITHUB_ENV"
           df -h / /mnt "$GITHUB_WORKSPACE" || true
-          sudo fallocate -l 8G "$GITHUB_WORKSPACE/.swapfile"
+          sudo fallocate -l 4G "$GITHUB_WORKSPACE/.swapfile"
           sudo chmod 600 "$GITHUB_WORKSPACE/.swapfile"
           sudo mkswap "$GITHUB_WORKSPACE/.swapfile" >/dev/null
           sudo swapon "$GITHUB_WORKSPACE/.swapfile"
@@ -158,14 +158,17 @@ jobs:
           REMAIN=$(( 335*60 - ($(date +%s) - JOB_START) ))
           echo "Build time budget: $(( REMAIN / 60 )) min"
           [ "$REMAIN" -gt 900 ] || { echo "::error::not enough job time left to build"; exit 1; }
+          # Keep the runner agent alive: cap the container's RAM (an OOM then kills only the build, not the
+          # runner), leave one core free for the agent and run the build at low priority.
           docker run --rm \
+            --memory=12g --memory-swap=12g --cpus="$(( $(nproc) - 1 ))" \
             -v "$GITHUB_WORKSPACE/ctmp:/tmp" \
             -v "$GITHUB_WORKSPACE/aosp:/aosp" \
             -v "$GITHUB_WORKSPACE/ccache:/ccache" \
             -v "$GITHUB_WORKSPACE/tx_android/scripts:/scripts:ro" \
-            -e JOBS=$(( $(nproc) + 1 )) \
+            -e JOBS=$(( $(nproc) - 1 )) \
             txandroid-builder \
-            timeout "${REMAIN}s" /scripts/build-aosp.sh "tx_${DEVICE}" "$VARIANT" \
+            nice -n 10 timeout "${REMAIN}s" /scripts/build-aosp.sh "tx_${DEVICE}" "$VARIANT" \
             || { rc=$?; [ "$rc" = 124 ] && echo "::warning::Time budget reached. The ccache is saved; run the workflow again to continue."; exit $rc; }
 
       - name: Save ccache

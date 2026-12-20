@@ -13,8 +13,12 @@ import numpy as np
 from PIL import Image
 from scipy.ndimage import gaussian_filter
 
-W, H, FPS = 1280, 720, 24
-INTRO, LOOP = 54, 72            # 2.25 s intro, 3.0 s loop
+W, H, FPS = 1280, 720, 20      # animation (= screen) size
+# Frames are stored smaller and stretched by bootanimation: it keeps every frame of a looping part in
+# memory as a texture (72 x 1280x720 = ~265 MB, far too much for the 512 MB boards) and a big zip also
+# stutters in previews. 640x360 x 60 frames is ~55 MB.
+OW, OH = 640, 360
+INTRO, LOOP = 48, 60            # 2.4 s intro, 3.0 s loop
 LOGO_W = 920                    # logo width on screen (it was ~ 800 before and looked small)
 TINT = np.array([0.62, 0.80, 1.0], np.float32)   # cool blue-white glow
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -78,7 +82,7 @@ def g(t):                                        # glow breathing, period = LOOP
 
 def png(img):
     b = io.BytesIO()
-    img.save(b, "PNG", optimize=True)
+    img.resize((OW, OH), Image.LANCZOS).save(b, "PNG", optimize=True)
     return b.getvalue()
 
 

@@ -10,18 +10,15 @@ jobs:
         run: |
           G=https://android.googlesource.com/platform
           mkdir -p /tmp/p && cd /tmp/p
-          clone() { git clone -q --depth 1 -b "$2" "$G/$1" "$3" 2>&1 | grep -v "^Note\|^You are\|^changes\|^state\|^If you\|^do so\|^Or undo\|^Turn off\|^$\|git switch\|detached" ; }
-          echo "##### manifest entries for the 8.1 tag"
-          git clone -q --depth 1 -b android-8.1.0_r81 $G/manifest man 2>/dev/null; grep -n "drm_hwcomposer\|minigbm\|drm_gralloc\|external/libdrm\|mesa3d" man/default.xml
-          echo; echo "##### minigbm tags/branches"
-          git ls-remote $G/external/minigbm | grep -E "android-8|oreo-mr1" | awk '{print $2}' | head
           for b in oreo-mr1-iot-release oreo-mr1-1.2-iot-release; do
-            echo "=== minigbm @ $b"; rm -rf mg; clone external/minigbm $b mg && (cd mg && ls && echo "-- vc4 refs:" && grep -rn "vc4" --include=*.mk --include=*.c -l . | head && echo "-- Android.mk:" && sed -n 1,60p Android.mk 2>/dev/null)
+            echo; echo "=== minigbm @ $b"; rm -rf mg
+            git clone -q --depth 1 -b $b $G/external/minigbm mg 2>/dev/null; cd mg
+            ls; echo "-- files mentioning vc4:"; grep -rln "vc4" . | head; echo "-- Android.mk:"; cat Android.mk 2>/dev/null | head -70; ls cros_gralloc 2>/dev/null; cd ..
           done
-          echo; echo "##### drm_hwcomposer"
-          git ls-remote $G/external/drm_hwcomposer | grep -E "android-8\.1|oreo-dr|oreo-mr1" | awk '{print $2}' | head -12
-          for b in android-8.1.0_r81 oreo-dr3-release; do
-            echo "=== hwc @ $b"; rm -rf hwc; clone external/drm_hwcomposer $b hwc && (cd hwc && ls && ls platform 2>/dev/null; grep -n "minigbm\|gralloc\|LOCAL_MODULE \|LOCAL_MODULE:=\|hwcomposer.drm\|HWC2\|ro.hardware" Android.mk | head -20)
+          for b in oreo-mr1-iot-release oreo-mr1-release; do
+            echo; echo "=== drm_hwcomposer @ $b"; rm -rf hwc
+            git clone -q --depth 1 -b $b $G/external/drm_hwcomposer hwc 2>/dev/null; cd hwc
+            ls | tr '\n' ' '; echo; echo "-- gralloc/minigbm refs:"; grep -n "minigbm\|cros_gralloc\|drm_gralloc\|gralloc_drm\|MINIGBM" Android.mk *.cpp *.h 2>/dev/null | head -25; cd ..
           done
-          echo; echo "##### drm_gralloc @ oreo-mr1-iot-release"
-          rm -rf dg; clone external/drm_gralloc oreo-mr1-iot-release dg && (cd dg && ls && grep -n "valid_drivers\|vc4\|kms" Android.mk | head)
+          echo; echo "=== drm_hwcomposer @ the 8.1 tag: Android.mk"; rm -rf hwc
+          git clone -q --depth 1 -b android-8.1.0_r81 $G/external/drm_hwcomposer hwc 2>/dev/null; sed -n 1,80p hwc/Android.mk; grep -n "gralloc" hwc/platformdrmgeneric.cpp | head -20

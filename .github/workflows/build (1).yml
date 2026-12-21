@@ -178,13 +178,6 @@ jobs:
             nice -n 10 timeout "${REMAIN}s" /scripts/build-aosp.sh "tx_${DEVICE}" "$VARIANT" \
             || { rc=$?; [ "$rc" = 124 ] && echo "::warning::Time budget reached. The ccache is saved; run the workflow again to continue."; exit $rc; }
 
-      - name: Save ccache
-        if: always()
-        uses: actions/cache/save@v4
-        with:
-          path: ccache
-          key: ccache-${{ matrix.device }}-${{ github.run_id }}
-
       - name: Assemble SD card image
         run: |
           tx_android/scripts/mkimg.sh "$DEVICE" \
@@ -209,3 +202,16 @@ jobs:
             --title "TX Android 8.1 Go #${{ github.run_number }}" \
             --notes "Android 8.1 Go for Raspberry Pi 3A+/3B+/CM3/Zero 2 W"
           gh release upload "$TAG" dist/*.img.xz --clobber
+
+      # out/ fills the volume (build finished at ~100 %), which made the ccache upload fail with ENOSPC.
+      # By now the image is built and uploaded, so out/ can go before the cache is saved.
+      - name: Free the build output before saving ccache
+        if: always()
+        run: sudo rm -rf aosp/out ctmp work
+
+      - name: Save ccache
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: ccache
+          key: ccache-${{ matrix.device }}-${{ github.run_id }}

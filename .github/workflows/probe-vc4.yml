@@ -10,15 +10,10 @@ jobs:
         run: |
           G=https://android.googlesource.com/platform
           mkdir -p /tmp/p && cd /tmp/p
-          for b in oreo-mr1-iot-release oreo-mr1-1.2-iot-release; do
-            echo; echo "=== minigbm @ $b"; rm -rf mg
-            git clone -q --depth 1 -b $b $G/external/minigbm mg 2>/dev/null; cd mg
-            ls; echo "-- files mentioning vc4:"; grep -rln "vc4" . | head; echo "-- Android.mk:"; cat Android.mk 2>/dev/null | head -70; ls cros_gralloc 2>/dev/null; cd ..
-          done
-          for b in oreo-mr1-iot-release oreo-mr1-release; do
-            echo; echo "=== drm_hwcomposer @ $b"; rm -rf hwc
-            git clone -q --depth 1 -b $b $G/external/drm_hwcomposer hwc 2>/dev/null; cd hwc
-            ls | tr '\n' ' '; echo; echo "-- gralloc/minigbm refs:"; grep -n "minigbm\|cros_gralloc\|drm_gralloc\|gralloc_drm\|MINIGBM" Android.mk *.cpp *.h 2>/dev/null | head -25; cd ..
-          done
-          echo; echo "=== drm_hwcomposer @ the 8.1 tag: Android.mk"; rm -rf hwc
-          git clone -q --depth 1 -b android-8.1.0_r81 $G/external/drm_hwcomposer hwc 2>/dev/null; sed -n 1,80p hwc/Android.mk; grep -n "gralloc" hwc/platformdrmgeneric.cpp | head -20
+          git clone -q --depth 1 -b android-8.1.0_r81 $G/external/mesa3d mesa 2>/dev/null; cd mesa
+          echo "=== Mesa module names"; grep -rn "^LOCAL_MODULE *:=" src/egl/main/Android.mk src/mapi/Android.mk src/mapi/*/Android.mk src/gallium/targets/dri/Android.mk src/gallium/drivers/vc4/Android.mk src/gallium/winsys/vc4/drm/Android.mk 2>/dev/null
+          echo "=== dri target Android.mk (vc4 part + install path)"; grep -n "vc4\|LOCAL_MODULE_PATH\|symlink\|LOCAL_POST_INSTALL\|_dri" src/gallium/targets/dri/Android.mk | head -30
+          echo "=== egl android platform: how buffers are imported"; grep -n "prime\|cros_gralloc\|get_native_buffer_fd\|gralloc_drm\|hw_get_module\|HAL_PIXEL_FORMAT\|dri2_get_name\|drm_gralloc\|GRALLOC_" src/egl/drivers/dri2/platform_android.c | head -40
+          echo "=== Android.common.mk python/mako"; grep -rn "mako\|MESA_PYTHON" Android.mk Android.common.mk src/compiler/Android.nir.gen.mk 2>/dev/null | head; cd ..
+          echo; echo "=== minigbm 1.2: Android.gralloc.mk"; git clone -q --depth 1 -b oreo-mr1-1.2-iot-release $G/external/minigbm mg 2>/dev/null; cat mg/Android.gralloc.mk | head -60; grep -n "vc4\|VC4" mg/drv.c | head; sed -n 1,50p mg/cros_gralloc/cros_gralloc_handle.h | grep -n "struct\|int\|uint" | head -30
+          echo; echo "=== drm_hwcomposer oreo-mr1-1.2-iot-release"; git clone -q --depth 1 -b oreo-mr1-1.2-iot-release $G/external/drm_hwcomposer hwc 2>/dev/null; ls hwc | tr '\n' ' '; echo; grep -n "name:\|module\|cflags\|minigbm\|BOARD_\|cc_library\|relative_install\|proprietary\|vendor" hwc/Android.bp | head -50

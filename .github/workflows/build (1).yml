@@ -85,7 +85,7 @@ jobs:
         run: |
           echo "JOB_START=$(date +%s)" >> "$GITHUB_ENV"
           df -h / /mnt "$GITHUB_WORKSPACE" || true
-          sudo fallocate -l 4G "$GITHUB_WORKSPACE/.swapfile"
+          sudo fallocate -l 2G "$GITHUB_WORKSPACE/.swapfile"
           sudo chmod 600 "$GITHUB_WORKSPACE/.swapfile"
           sudo mkswap "$GITHUB_WORKSPACE/.swapfile" >/dev/null
           sudo swapon "$GITHUB_WORKSPACE/.swapfile"
@@ -117,12 +117,19 @@ jobs:
       - name: Fetch firmware
         run: tx_android/scripts/fetch-firmware.sh "$GITHUB_WORKSPACE/work" "$DEVICE"
 
+      - name: Free the kernel sources (only the built output is needed later)
+        run: rm -rf "$GITHUB_WORKSPACE/work/linux"
+
       - name: Sync AOSP (shallow)
         run: |
           mkdir -p aosp ccache
           cd aosp
           repo init -u https://android.googlesource.com/platform/manifest -b "$AOSP_BRANCH" --depth=1 --no-tags
           repo sync -c -j8 --no-tags --no-clone-bundle --force-sync --optimized-fetch --retry-fetches=5
+          # The build never reads git history. Dropping .repo frees ~10 GB; the first full build filled the
+          # 101 GB volume at 98 % (source + ccache + out/).
+          du -sh .repo || true
+          rm -rf .repo
           df -h / "$GITHUB_WORKSPACE"
 
       - name: Check the AOSP tree has everything the device tree needs

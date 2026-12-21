@@ -1,5 +1,5 @@
-# Place this file at <repo root>/.github/workflows/build.yml ; the project lives in <repo root>/tx_android/
-name: Build TX Android (8.1 Go)
+# VC4 build (Mesa vc4 GPU acceleration, experimental). Project folder: tx_android_vc4/ . The normal build is build.yml + tx_android/.
+name: Build TX Android VC4 (8.1 Go)
 
 on:
   workflow_dispatch:
@@ -58,6 +58,7 @@ jobs:
       AOSP_BRANCH: ${{ inputs.aosp_branch }}
       KERNEL_BRANCH: ${{ inputs.kernel_branch }}
       VARIANT: ${{ inputs.variant }}
+      GPU: vc4
       DEVICE: ${{ matrix.device }}
     steps:
       # AOSP needs ~100 GB with a shallow sync + build. This merges the free space of / and /mnt into the
@@ -79,7 +80,7 @@ jobs:
       - uses: actions/checkout@v4
 
       - name: Make scripts executable (web uploads drop the exec bit)
-        run: chmod +x tx_android/scripts/*.sh
+        run: chmod +x tx_android_vc4/scripts/*.sh
 
       - name: Disk report + swap in the workspace volume
         run: |
@@ -112,10 +113,10 @@ jobs:
           restore-keys: ccache-${{ matrix.device }}-
 
       - name: Build kernel
-        run: tx_android/scripts/build-kernel.sh "$GITHUB_WORKSPACE/work"
+        run: tx_android_vc4/scripts/build-kernel.sh "$GITHUB_WORKSPACE/work"
 
       - name: Fetch firmware
-        run: tx_android/scripts/fetch-firmware.sh "$GITHUB_WORKSPACE/work" "$DEVICE"
+        run: tx_android_vc4/scripts/fetch-firmware.sh "$GITHUB_WORKSPACE/work" "$DEVICE"
 
       - name: Free the kernel sources (only the built output is needed later)
         run: rm -rf "$GITHUB_WORKSPACE/work/linux"
@@ -125,6 +126,17 @@ jobs:
           mkdir -p aosp ccache
           cd aosp
           repo init -u https://android.googlesource.com/platform/manifest -b "$AOSP_BRANCH" --depth=1 --no-tags
+          if [ "$GPU" = vc4 ]; then
+            # Android 8.1 (Android Things) branches that pair minigbm with drm_hwcomposer and know the vc4 backend
+            mkdir -p .repo/local_manifests
+            cat > .repo/local_manifests/tx_vc4.xml <<'XML'
+          <manifest>
+            <remove-project name="platform/external/drm_hwcomposer" />
+            <project path="external/drm_hwcomposer" name="platform/external/drm_hwcomposer" remote="aosp" revision="oreo-mr1-1.2-iot-release" />
+            <project path="external/minigbm" name="platform/external/minigbm" remote="aosp" revision="oreo-mr1-1.2-iot-release" />
+          </manifest>
+          XML
+          fi
           repo sync -c -j8 --no-tags --no-clone-bundle --force-sync --optimized-fetch --retry-fetches=5
           # The build never reads git history. Dropping .repo frees ~10 GB; the first full build filled the
           # 101 GB volume at 98 % (source + ccache + out/).
@@ -141,6 +153,12 @@ jobs:
                    build/target/product/go_defaults.mk; do
             if [ -e "$p" ]; then echo "ok      $p"; else echo "MISSING $p"; missing=1; fi
           done
+          if [ "$GPU" = vc4 ]; then
+            for p in external/minigbm/Android.mk external/drm_hwcomposer/platformminigbm.cpp \
+                     external/mesa3d/src/gallium/drivers/vc4/Android.mk external/libdrm; do
+              if [ -e "$p" ]; then echo "ok      $p"; else echo "MISSING $p"; missing=1; fi
+            done
+          fi
           [ -e build/target/product/go_defaults_512.mk ] && echo "info    go_defaults_512.mk present (used by 512 MB devices)" \
                                                           || echo "info    go_defaults_512.mk absent, 512 MB devices use go_defaults.mk + low_ram"
           [ "$missing" = 0 ] || { echo "::error::The synced AOSP branch lacks modules this port relies on (see MISSING above). Try another 8.1 tag."; exit 1; }
@@ -149,12 +167,12 @@ jobs:
         run: |
           rm -rf aosp/device/txandroid aosp/vendor/txandroid
           mkdir -p aosp/device aosp/vendor
-          cp -a tx_android/device/txandroid aosp/device/txandroid
-          cp -a tx_android/vendor/txandroid aosp/vendor/txandroid
+          cp -a tx_android_vc4/device/txandroid aosp/device/txandroid
+          cp -a tx_android_vc4/vendor/txandroid aosp/vendor/txandroid
 
       - name: Build container image
         run: |
-          docker build -t txandroid-builder tx_android/docker
+          docker build -t txandroid-builder tx_android_vc4/docker
           df -h / "$GITHUB_WORKSPACE"
 
       - name: Build Android (stops before the 6 h job limit; re-run to resume with a warm ccache)
@@ -172,15 +190,16 @@ jobs:
             -v "$GITHUB_WORKSPACE/ctmp:/tmp" \
             -v "$GITHUB_WORKSPACE/aosp:/aosp" \
             -v "$GITHUB_WORKSPACE/ccache:/ccache" \
-            -v "$GITHUB_WORKSPACE/tx_android/scripts:/scripts:ro" \
+            -v "$GITHUB_WORKSPACE/tx_android_vc4/scripts:/scripts:ro" \
             -e JOBS=$(( $(nproc) - 1 )) \
+            -e TX_GPU="$GPU" \
             txandroid-builder \
             nice -n 10 timeout "${REMAIN}s" /scripts/build-aosp.sh "tx_${DEVICE}" "$VARIANT" \
             || { rc=$?; [ "$rc" = 124 ] && echo "::warning::Time budget reached. The ccache is saved; run the workflow again to continue."; exit $rc; }
 
       - name: Assemble SD card image
         run: |
-          tx_android/scripts/mkimg.sh "$DEVICE" \
+          tx_android_vc4/scripts/mkimg.sh "$DEVICE" \
             "aosp/out/target/product/$DEVICE" \
             "work/kernel-out" \
             "work/rpi-firmware" \
@@ -188,7 +207,7 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: TX-Android-8.1-Go-${{ matrix.device }}
+          name: TX-Android-8.1-Go-${{ matrix.device }}-vc4
           path: dist/*.img.xz
           compression-level: 0
 
@@ -197,10 +216,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          TAG="tx-android-8.1-go-${{ github.run_number }}"
+          TAG="tx-android-8.1-go-vc4-${{ github.run_number }}"
           gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" \
-            --title "TX Android 8.1 Go #${{ github.run_number }}" \
-            --notes "Android 8.1 Go for Raspberry Pi 3A+/3B+/CM3/Zero 2 W"
+            --title "TX Android 8.1 Go VC4 #${{ github.run_number }}" \
+            --notes "Android 8.1 Go (VC4 GPU, experimental) for Raspberry Pi 3A+/3B+/CM3/Zero 2 W"
           gh release upload "$TAG" dist/*.img.xz --clobber
 
       # out/ fills the volume (build finished at ~100 %), which made the ccache upload fail with ENOSPC.

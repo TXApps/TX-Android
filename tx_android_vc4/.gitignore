@@ -1,0 +1,8 @@
+aosp/
+ccache/
+work/
+dist/
+vendor/txandroid/modules/
+vendor/txandroid/firmware/
+*.img
+*.img.xz

@@ -1,3 +1,4 @@
+# Normal build (software GLES, SwiftShader). Project folder: tx_android/ . The VC4 variant is build-vc4.yml + tx_android_vc4/.
 name: Build TX Android (8.1 Go)
 
 on:
@@ -77,13 +78,17 @@ jobs:
 
       - uses: actions/checkout@v4
 
+      - name: Make scripts executable (web uploads drop the exec bit)
+        run: chmod +x tx_android/scripts/*.sh
+
       - name: Disk report + swap in the workspace volume
         run: |
+          echo "JOB_START=$(date +%s)" >> "$GITHUB_ENV"
           df -h / /mnt "$GITHUB_WORKSPACE" || true
-          sudo fallocate -l 8G "$GITHUB_WORKSPACE/../swapfile"
-          sudo chmod 600 "$GITHUB_WORKSPACE/../swapfile"
-          sudo mkswap "$GITHUB_WORKSPACE/../swapfile" >/dev/null
-          sudo swapon "$GITHUB_WORKSPACE/../swapfile"
+          sudo fallocate -l 2G "$GITHUB_WORKSPACE/.swapfile"
+          sudo chmod 600 "$GITHUB_WORKSPACE/.swapfile"
+          sudo mkswap "$GITHUB_WORKSPACE/.swapfile" >/dev/null
+          sudo swapon "$GITHUB_WORKSPACE/.swapfile"
           free -h
 
       - name: Host dependencies
@@ -107,10 +112,13 @@ jobs:
           restore-keys: ccache-${{ matrix.device }}-
 
       - name: Build kernel
-        run: scripts/build-kernel.sh "$GITHUB_WORKSPACE/work"
+        run: tx_android/scripts/build-kernel.sh "$GITHUB_WORKSPACE/work"
 
       - name: Fetch firmware
-        run: scripts/fetch-firmware.sh "$GITHUB_WORKSPACE/work" "$DEVICE"
+        run: tx_android/scripts/fetch-firmware.sh "$GITHUB_WORKSPACE/work" "$DEVICE"
+
+      - name: Free the kernel sources (only the built output is needed later)
+        run: rm -rf "$GITHUB_WORKSPACE/work/linux"
 
       - name: Sync AOSP (shallow)
         run: |
@@ -118,6 +126,11 @@ jobs:
           cd aosp
           repo init -u https://android.googlesource.com/platform/manifest -b "$AOSP_BRANCH" --depth=1 --no-tags
           repo sync -c -j8 --no-tags --no-clone-bundle --force-sync --optimized-fetch --retry-fetches=5
+          # The build never reads git history. Dropping .repo frees ~10 GB; the first full build filled the
+          # 101 GB volume at 98 % (source + ccache + out/).
+          du -sh .repo || true
+          rm -rf .repo
+          df -h / "$GITHUB_WORKSPACE"
 
       - name: Check the AOSP tree has everything the device tree needs
         working-directory: aosp
@@ -136,32 +149,38 @@ jobs:
         run: |
           rm -rf aosp/device/txandroid aosp/vendor/txandroid
           mkdir -p aosp/device aosp/vendor
-          cp -a device/txandroid aosp/device/txandroid
-          cp -a vendor/txandroid aosp/vendor/txandroid
+          cp -a tx_android/device/txandroid aosp/device/txandroid
+          cp -a tx_android/vendor/txandroid aosp/vendor/txandroid
 
       - name: Build container image
-        run: docker build -t txandroid-builder docker
+        run: |
+          docker build -t txandroid-builder tx_android/docker
+          df -h / "$GITHUB_WORKSPACE"
 
       - name: Build Android (stops before the 6 h job limit; re-run to resume with a warm ccache)
         run: |
-          timeout 330m docker run --rm \
+          mkdir -p "$GITHUB_WORKSPACE/ctmp" && chmod 1777 "$GITHUB_WORKSPACE/ctmp"
+          # The job is killed at 360 min. Stop the build ~25 min earlier so "Save ccache" can still run.
+          # The timeout runs inside the container, so the build really stops (killing only the docker client would not).
+          REMAIN=$(( 335*60 - ($(date +%s) - JOB_START) ))
+          echo "Build time budget: $(( REMAIN / 60 )) min"
+          [ "$REMAIN" -gt 900 ] || { echo "::error::not enough job time left to build"; exit 1; }
+          # Keep the runner agent alive: cap the container's RAM (an OOM then kills only the build, not the
+          # runner), leave one core free for the agent and run the build at low priority.
+          docker run --rm \
+            --memory=12g --memory-swap=12g --cpus="$(( $(nproc) - 1 ))" \
+            -v "$GITHUB_WORKSPACE/ctmp:/tmp" \
             -v "$GITHUB_WORKSPACE/aosp:/aosp" \
             -v "$GITHUB_WORKSPACE/ccache:/ccache" \
-            -v "$GITHUB_WORKSPACE/scripts:/scripts:ro" \
-            -e JOBS=$(( $(nproc) + 1 )) \
+            -v "$GITHUB_WORKSPACE/tx_android/scripts:/scripts:ro" \
+            -e JOBS=$(( $(nproc) - 1 )) \
             txandroid-builder \
-            /scripts/build-aosp.sh "tx_${DEVICE}" "$VARIANT"
-
-      - name: Save ccache
-        if: always()
-        uses: actions/cache/save@v4
-        with:
-          path: ccache
-          key: ccache-${{ matrix.device }}-${{ github.run_id }}
+            nice -n 10 timeout "${REMAIN}s" /scripts/build-aosp.sh "tx_${DEVICE}" "$VARIANT" \
+            || { rc=$?; [ "$rc" = 124 ] && echo "::warning::Time budget reached. The ccache is saved; run the workflow again to continue."; exit $rc; }
 
       - name: Assemble SD card image
         run: |
-          scripts/mkimg.sh "$DEVICE" \
+          tx_android/scripts/mkimg.sh "$DEVICE" \
             "aosp/out/target/product/$DEVICE" \
             "work/kernel-out" \
             "work/rpi-firmware" \
@@ -183,3 +202,16 @@ jobs:
             --title "TX Android 8.1 Go #${{ github.run_number }}" \
             --notes "Android 8.1 Go for Raspberry Pi 3A+/3B+/CM3/Zero 2 W"
           gh release upload "$TAG" dist/*.img.xz --clobber
+
+      # out/ fills the volume (build finished at ~100 %), which made the ccache upload fail with ENOSPC.
+      # By now the image is built and uploaded, so out/ can go before the cache is saved.
+      - name: Free the build output before saving ccache
+        if: always()
+        run: sudo rm -rf aosp/out ctmp work
+
+      - name: Save ccache
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: ccache
+          key: ccache-${{ matrix.device }}-${{ github.run_id }}

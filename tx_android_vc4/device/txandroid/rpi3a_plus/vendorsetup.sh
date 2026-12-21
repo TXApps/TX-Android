@@ -1,0 +1,2 @@
+add_lunch_combo tx_rpi3a_plus-userdebug
+add_lunch_combo tx_rpi3a_plus-eng

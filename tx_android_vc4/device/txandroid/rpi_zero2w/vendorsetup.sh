@@ -1,0 +1,2 @@
+add_lunch_combo tx_rpi_zero2w-userdebug
+add_lunch_combo tx_rpi_zero2w-eng

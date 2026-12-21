@@ -1,0 +1,42 @@
+#!/usr/bin/env bash
+# Runs INSIDE the build container (Ubuntu 16.04, OpenJDK 8, Python 2.7).
+# Usage: build-aosp.sh <product-name> <variant>     e.g. build-aosp.sh tx_rpi3b_plus userdebug
+set -eo pipefail
+
+PRODUCT="${1:?product}"
+VARIANT="${2:-userdebug}"
+
+cd /aosp
+export LC_ALL=C
+# A bare `docker run` has no USER/LOGNAME/HOME user variables; the Jack wrapper (out/host/linux-x86/bin/jack) reads
+# $USER under `set -u` and dies with "USER: unbound variable".
+export USER="${USER:-root}"
+export LOGNAME="${LOGNAME:-$USER}"
+export HOME="${HOME:-/root}"
+export TX_GPU="${TX_GPU:-vc4}"
+export USE_CCACHE=1
+export CCACHE_DIR=/ccache
+export ALLOW_MISSING_DEPENDENCIES=true
+# Android 8.1 still compiles Java with Jack; keep its server inside the CI runner's RAM
+export ANDROID_JACK_VM_ARGS="-Dfile.encoding=UTF-8 -XX:+TieredCompilation -Xmx2g"
+export JACK_SERVER_VM_ARGUMENTS="$ANDROID_JACK_VM_ARGS"
+ulimit -n 4096 || true
+
+# GitHub's Actions cache is limited to ~10 GB per repository, so keep the (compressed) ccache well under that.
+export CCACHE_COMPRESS=1
+prebuilts/misc/linux-x86/ccache/ccache -M "${CCACHE_MAX:-7G}" >/dev/null 2>&1 || true
+
+# envsetup/lunch are not nounset-clean
+source build/envsetup.sh
+lunch "${PRODUCT}-${VARIANT}"
+
+# system + vendor partitions and the ramdisk that the Pi firmware boots next to the kernel
+# WITH_DEXPREOPT=false: the host dex2oatd cannot load the boot image it just built inside the container
+# ("ANDROID_DATA not set and /data does not exist"). Without preopt the device compiles on first boot.
+if [ "$TX_GPU" = vc4 ]; then
+  # Mesa 17 installs one gallium_dri.so; the loader asks for <driver>_dri.so, so add that name ourselves.
+  make -j"${JOBS:-4}" WITH_DEXPREOPT=false libGLES_mesa gallium_dri gralloc.minigbm hwcomposer.drm
+  ln -sf gallium_dri.so "$ANDROID_PRODUCT_OUT/system/lib/dri/vc4_dri.so"
+  ls -l "$ANDROID_PRODUCT_OUT/system/lib/dri/" "$ANDROID_PRODUCT_OUT/system/lib/egl/" "$ANDROID_PRODUCT_OUT/vendor/lib/hw/" || true
+fi
+make -j"${JOBS:-4}" WITH_DEXPREOPT=false systemimage vendorimage ramdisk

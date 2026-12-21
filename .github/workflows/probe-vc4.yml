@@ -6,27 +6,22 @@ jobs:
     runs-on: ubuntu-22.04
     steps:
       - name: Look at the candidate repos
+        continue-on-error: true
         run: |
           G=https://android.googlesource.com/platform
-          for r in external/mesa3d external/minigbm external/drm_gralloc external/drm_hwcomposer external/libdrm; do
-            echo "=== branches/tags of $r (filtered)"
-            git ls-remote --heads --tags "$G/$r" | grep -E "android-8\.1\.0_r81|oreo|android-9\.0\.0_r61|pie-release|master|refs/heads/main" | awk '{print $2}' | head -12
-          done
           mkdir -p /tmp/p && cd /tmp/p
-          echo; echo "##### mesa3d @ android-8.1.0_r81"
-          git clone -q --depth 1 -b android-8.1.0_r81 $G/external/mesa3d mesa && cd mesa
-          echo "VERSION: $(cat VERSION)"
-          echo "-- gallium drivers:"; ls src/gallium/drivers
-          echo "-- winsys:"; ls src/gallium/winsys
-          echo "-- vc4 mentions in Android build files:"; grep -rn "vc4" --include=Android.mk --include=Android.*.mk . | head -20
-          echo "-- Android.mk driver switches:"; grep -n "MESA_GPU_DRIVERS\|BOARD_GPU_DRIVERS" Android.mk Android.common.mk src/gallium/Android.mk 2>/dev/null | head -30
-          echo "-- python/mako needs:"; grep -rn "mako\|PYTHON" Android.common.mk Android.mk 2>/dev/null | head -5
-          cd ..
-          echo; echo "##### minigbm"
-          B=$(git ls-remote --heads $G/external/minigbm | awk '{print $2}' | sed 's|refs/heads/||' | grep -E "oreo|pie|master|main" | head -1); echo "branch: $B"
-          git clone -q --depth 1 -b "$B" $G/external/minigbm minigbm && cd minigbm && ls && echo "-- backends:" && ls *.c | tr '\n' ' ' && echo && grep -n "vc4" Android.mk | head && cd ..
+          clone() { git clone -q --depth 1 -b "$2" "$G/$1" "$3" 2>&1 | grep -v "^Note\|^You are\|^changes\|^state\|^If you\|^do so\|^Or undo\|^Turn off\|^$\|git switch\|detached" ; }
+          echo "##### manifest entries for the 8.1 tag"
+          git clone -q --depth 1 -b android-8.1.0_r81 $G/manifest man 2>/dev/null; grep -n "drm_hwcomposer\|minigbm\|drm_gralloc\|external/libdrm\|mesa3d" man/default.xml
+          echo; echo "##### minigbm tags/branches"
+          git ls-remote $G/external/minigbm | grep -E "android-8|oreo-mr1" | awk '{print $2}' | head
+          for b in oreo-mr1-iot-release oreo-mr1-1.2-iot-release; do
+            echo "=== minigbm @ $b"; rm -rf mg; clone external/minigbm $b mg && (cd mg && ls && echo "-- vc4 refs:" && grep -rn "vc4" --include=*.mk --include=*.c -l . | head && echo "-- Android.mk:" && sed -n 1,60p Android.mk 2>/dev/null)
+          done
           echo; echo "##### drm_hwcomposer"
-          B=$(git ls-remote --heads $G/external/drm_hwcomposer | awk '{print $2}' | sed 's|refs/heads/||' | grep -E "oreo|pie|master|main" | head -3 | tr '\n' ' '); echo "branches: $B"
-          git clone -q --depth 1 -b android-8.1.0_r81 $G/external/drm_hwcomposer hwc && cd hwc && ls && grep -n "LOCAL_MODULE\b\|LOCAL_MODULE :=\|hwcomposer" Android.mk | head && cd ..
-          echo; echo "##### drm_gralloc oreo"
-          git ls-remote --heads $G/external/drm_gralloc | awk '{print $2}'
+          git ls-remote $G/external/drm_hwcomposer | grep -E "android-8\.1|oreo-dr|oreo-mr1" | awk '{print $2}' | head -12
+          for b in android-8.1.0_r81 oreo-dr3-release; do
+            echo "=== hwc @ $b"; rm -rf hwc; clone external/drm_hwcomposer $b hwc && (cd hwc && ls && ls platform 2>/dev/null; grep -n "minigbm\|gralloc\|LOCAL_MODULE \|LOCAL_MODULE:=\|hwcomposer.drm\|HWC2\|ro.hardware" Android.mk | head -20)
+          done
+          echo; echo "##### drm_gralloc @ oreo-mr1-iot-release"
+          rm -rf dg; clone external/drm_gralloc oreo-mr1-iot-release dg && (cd dg && ls && grep -n "valid_drivers\|vc4\|kms" Android.mk | head)

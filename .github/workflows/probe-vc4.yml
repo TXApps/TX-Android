@@ -1,0 +1,32 @@
+name: Probe VC4 sources
+# Quick look (a few minutes, no build) at which AOSP repos can carry VC4 on Android 8.1.
+on: workflow_dispatch
+jobs:
+  probe:
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Look at the candidate repos
+        run: |
+          G=https://android.googlesource.com/platform
+          for r in external/mesa3d external/minigbm external/drm_gralloc external/drm_hwcomposer external/libdrm; do
+            echo "=== branches/tags of $r (filtered)"
+            git ls-remote --heads --tags "$G/$r" | grep -E "android-8\.1\.0_r81|oreo|android-9\.0\.0_r61|pie-release|master|refs/heads/main" | awk '{print $2}' | head -12
+          done
+          mkdir -p /tmp/p && cd /tmp/p
+          echo; echo "##### mesa3d @ android-8.1.0_r81"
+          git clone -q --depth 1 -b android-8.1.0_r81 $G/external/mesa3d mesa && cd mesa
+          echo "VERSION: $(cat VERSION)"
+          echo "-- gallium drivers:"; ls src/gallium/drivers
+          echo "-- winsys:"; ls src/gallium/winsys
+          echo "-- vc4 mentions in Android build files:"; grep -rn "vc4" --include=Android.mk --include=Android.*.mk . | head -20
+          echo "-- Android.mk driver switches:"; grep -n "MESA_GPU_DRIVERS\|BOARD_GPU_DRIVERS" Android.mk Android.common.mk src/gallium/Android.mk 2>/dev/null | head -30
+          echo "-- python/mako needs:"; grep -rn "mako\|PYTHON" Android.common.mk Android.mk 2>/dev/null | head -5
+          cd ..
+          echo; echo "##### minigbm"
+          B=$(git ls-remote --heads $G/external/minigbm | awk '{print $2}' | sed 's|refs/heads/||' | grep -E "oreo|pie|master|main" | head -1); echo "branch: $B"
+          git clone -q --depth 1 -b "$B" $G/external/minigbm minigbm && cd minigbm && ls && echo "-- backends:" && ls *.c | tr '\n' ' ' && echo && grep -n "vc4" Android.mk | head && cd ..
+          echo; echo "##### drm_hwcomposer"
+          B=$(git ls-remote --heads $G/external/drm_hwcomposer | awk '{print $2}' | sed 's|refs/heads/||' | grep -E "oreo|pie|master|main" | head -3 | tr '\n' ' '); echo "branches: $B"
+          git clone -q --depth 1 -b android-8.1.0_r81 $G/external/drm_hwcomposer hwc && cd hwc && ls && grep -n "LOCAL_MODULE\b\|LOCAL_MODULE :=\|hwcomposer" Android.mk | head && cd ..
+          echo; echo "##### drm_gralloc oreo"
+          git ls-remote --heads $G/external/drm_gralloc | awk '{print $2}'

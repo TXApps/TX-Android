@@ -8,6 +8,7 @@ jobs:
       - name: Look at the candidate repos
         continue-on-error: true
         run: |
+          set +e
           G=https://android.googlesource.com/platform
           mkdir -p /tmp/p && cd /tmp/p
           git clone -q --depth 1 -b android-8.1.0_r81 $G/external/mesa3d mesa 2>/dev/null; cd mesa

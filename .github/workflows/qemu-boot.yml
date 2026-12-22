@@ -1,0 +1,73 @@
+name: QEMU boot test (serial log)
+# Boots the kernel + ramdisk + SD image of an earlier build in QEMU (Raspberry Pi 2 machine, 32-bit
+# bcm2709 kernel) and prints the serial console, to see where Android's early boot dies.
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: "Run id of the build that made the image"
+        default: "50729556382"
+      artifact:
+        description: "Artifact name"
+        default: "TX-Android-8.1-Go-rpi3a_plus"
+      seconds:
+        description: "How long to let it run"
+        default: "420"
+permissions:
+  actions: read
+  contents: read
+jobs:
+  qemu:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: ${{ inputs.artifact }}
+          run-id: ${{ inputs.run_id }}
+          github-token: ${{ github.token }}
+          path: in
+
+      - name: Tools + kernel dtb for the QEMU Pi 2 machine
+        run: |
+          set -e
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq qemu-system-arm device-tree-compiler flex bison libssl-dev bc gcc-arm-linux-gnueabihf >/dev/null
+          qemu-system-arm --version | head -1
+          git clone -q --depth 1 -b rpi-4.14.y https://github.com/raspberrypi/linux ksrc
+          make -s -C ksrc ARCH=arm CROSS_COMPILE=arm-linux-gnueabihf- HOSTCFLAGS=-fcommon bcm2709_defconfig >/dev/null
+          make -s -C ksrc ARCH=arm CROSS_COMPILE=arm-linux-gnueabihf- HOSTCFLAGS=-fcommon bcm2709-rpi-2-b.dtb
+          ls -l ksrc/arch/arm/boot/dts/bcm2709-rpi-2-b.dtb
+
+      - name: Unpack the image
+        run: |
+          set -e
+          xz -dk in/*.img.xz
+          IMG=$(ls in/*.img); echo "IMG=$IMG" >> $GITHUB_ENV
+          LOOP=$(sudo losetup -fP --show "$IMG"); mkdir m1; sudo mount -o ro ${LOOP}p1 m1
+          cp m1/kernel7.img m1/ramdisk.img m1/cmdline.txt .
+          sudo umount m1; sudo losetup -d $LOOP
+          ls -l kernel7.img ramdisk.img; cat cmdline.txt
+
+      - name: Boot in QEMU
+        continue-on-error: true
+        run: |
+          CMD=$(sed 's/initrd=[^ ]* //; s/console=serial0,115200/console=ttyAMA0,115200 earlycon=pl011,0x3f201000 loglevel=7 ignore_loglevel panic=0/' cmdline.txt)
+          echo "cmdline: $CMD"
+          timeout ${{ inputs.seconds }} qemu-system-arm -M raspi2b -m 1G -display none -monitor none \
+            -kernel kernel7.img -initrd ramdisk.img -dtb ksrc/arch/arm/boot/dts/bcm2709-rpi-2-b.dtb \
+            -drive file="$IMG",if=sd,format=raw -append "$CMD" -serial file:serial.log || echo "qemu exit: $?"
+          wc -l serial.log
+
+      - name: Serial log
+        if: always()
+        run: |
+          echo "=============== first 150 lines"; head -150 serial.log | cut -c1-220
+          echo "=============== init / selinux / panic / mount lines"
+          grep -nE "init:|selinux|SELinux|avc:|Kernel panic|panic|Attempted|VFS|Unable to mount|mount|fs_mgr|EXT4|mmcblk|ueventd|servicemanager|zygote|surfaceflinger|reboot|Reboot|restart|critical|Oops|BUG" serial.log | cut -c1-220 | head -150
+          echo "=============== last 60 lines"; tail -60 serial.log | cut -c1-220
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: qemu-serial-log
+          path: serial.log

@@ -67,6 +67,7 @@ jobs:
           grep -n "Taking exception" qemu.log | head -20
           grep -n -B2 -A12 "Undefined" qemu.log | head -60
           echo "--- init disasm at fault"
+          arm-linux-gnueabihf-objdump -d --start-address=0xb3ae0 --stop-address=0xb3b10 rd/init | tail -15
           PC=$(grep -m1 -A3 "Taking exception 1 " qemu.log | grep -o "pc=[0-9a-f]*\|PC *[0-9a-f]*" | head -1); echo "$PC"
 
       - name: Serial log

@@ -43,7 +43,7 @@ jobs:
           set -e
           xz -dk in/*.img.xz
           IMG=$(ls in/*.img); echo "IMG=$IMG" >> $GITHUB_ENV
-          LOOP=$(sudo losetup -fP --show "$IMG"); mkdir m1; sudo mount -o ro ${LOOP}p1 m1
+          LOOP=$(sudo losetup -fP --show "$IMG"); sudo partprobe $LOOP || true; sleep 3; sudo udevadm settle; mkdir m1; sudo mount -o ro ${LOOP}p1 m1
           cp m1/kernel7.img m1/ramdisk.img m1/cmdline.txt .
           mkdir rd && cd rd && zcat ../ramdisk.img 2>/dev/null | cpio -idm 2>/dev/null || (xz -dc ../ramdisk.img || lz4 -dc ../ramdisk.img) | cpio -idm; cd ..
           sudo apt-get install -y -qq binutils-arm-linux-gnueabihf file >/dev/null

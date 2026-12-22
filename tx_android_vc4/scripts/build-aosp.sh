@@ -35,7 +35,7 @@ lunch "${PRODUCT}-${VARIANT}"
 # ("ANDROID_DATA not set and /data does not exist"). Without preopt the device compiles on first boot.
 if [ "$TX_GPU" = vc4 ]; then
   # Mesa's EGL includes <android/native_window.h>, which in 8.1 lives in frameworks/native/libs/nativewindow.
-  EGLMK=external/mesa3d/src/egl/main/Android.mk
+  EGLMK=$(grep -rlE "^LOCAL_MODULE *:= *libGLES_mesa" external/mesa3d --include=Android.mk | head -n1); echo "libGLES_mesa defined in: $EGLMK"
   if ! grep -q TX_NATIVEWINDOW "$EGLMK"; then
     sed -i '0,/^LOCAL_MODULE *:= *libGLES_mesa/s##LOCAL_C_INCLUDES += frameworks/native/libs/nativewindow/include frameworks/native/libs/arect/include \# TX_NATIVEWINDOW\
 LOCAL_MODULE := libGLES_mesa#' "$EGLMK"

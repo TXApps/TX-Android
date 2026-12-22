@@ -35,13 +35,13 @@ CONFIG_BLK_DEV_INITRD=y
 CONFIG_RD_GZIP=y
 CONFIG_BLK_DEV_LOOP=y
 
-# --- SELinux (the cmdline boots permissive)
+# --- SELinux: must be ENABLED in the kernel (Android init needs selinuxfs); permissive comes from androidboot.selinux=permissive
 CONFIG_AUDIT=y
 CONFIG_SECURITY=y
 CONFIG_SECURITY_NETWORK=y
 CONFIG_SECURITY_SELINUX=y
 CONFIG_SECURITY_SELINUX_BOOTPARAM=y
-CONFIG_SECURITY_SELINUX_BOOTPARAM_VALUE=0
+CONFIG_SECURITY_SELINUX_BOOTPARAM_VALUE=1
 CONFIG_DEFAULT_SECURITY_SELINUX=y
 
 # --- Filesystems

@@ -45,6 +45,9 @@ jobs:
           IMG=$(ls in/*.img); echo "IMG=$IMG" >> $GITHUB_ENV
           LOOP=$(sudo losetup -fP --show "$IMG"); mkdir m1; sudo mount -o ro ${LOOP}p1 m1
           cp m1/kernel7.img m1/ramdisk.img m1/cmdline.txt .
+          mkdir rd && cd rd && zcat ../ramdisk.img 2>/dev/null | cpio -idm 2>/dev/null || (xz -dc ../ramdisk.img || lz4 -dc ../ramdisk.img) | cpio -idm; cd ..
+          sudo apt-get install -y -qq binutils-arm-linux-gnueabihf file >/dev/null
+          file rd/init; arm-linux-gnueabihf-readelf -A rd/init | head -30
           sudo umount m1; sudo losetup -d $LOOP
           ls -l kernel7.img ramdisk.img; cat cmdline.txt
 
@@ -55,8 +58,16 @@ jobs:
           echo "cmdline: $CMD"
           timeout ${{ inputs.seconds }} qemu-system-arm -M raspi2b -m 1G -display none -monitor none \
             -kernel kernel7.img -initrd ramdisk.img -dtb ksrc/arch/arm/boot/dts/bcm2709-rpi-2-b.dtb \
-            -drive file="$IMG",if=sd,format=raw -append "$CMD" -serial file:serial.log || echo "qemu exit: $?"
+            -drive file="$IMG",if=sd,format=raw -append "$CMD" -d int,guest_errors -D qemu.log -serial file:serial.log || echo "qemu exit: $?"
           wc -l serial.log
+
+      - name: QEMU exceptions near the crash
+        if: always()
+        run: |
+          grep -n "Taking exception" qemu.log | head -20
+          grep -n -B2 -A12 "Undefined" qemu.log | head -60
+          echo "--- init disasm at fault"
+          PC=$(grep -m1 -A3 "Taking exception 1 " qemu.log | grep -o "pc=[0-9a-f]*\|PC *[0-9a-f]*" | head -1); echo "$PC"
 
       - name: Serial log
         if: always()

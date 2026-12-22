@@ -1,0 +1,90 @@
+name: Inspect and debug-repack an image
+# Opens an image produced by an earlier build run (no AOSP build needed), prints what is inside
+# (boot partition, ramdisk, sepolicy, fstab, partition table) and makes a debug copy that shows
+# kernel + init messages on HDMI and does not reboot on a kernel panic.
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: "Run id of the build that made the image"
+        default: "50729556382"
+      artifact:
+        description: "Artifact name"
+        default: "TX-Android-8.1-Go-rpi3a_plus"
+permissions:
+  actions: read
+  contents: read
+jobs:
+  inspect:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: ${{ inputs.artifact }}
+          run-id: ${{ inputs.run_id }}
+          github-token: ${{ github.token }}
+          path: in
+
+      - name: Unpack and mount
+        run: |
+          set -e
+          ls -la in
+          xz -dk in/*.img.xz
+          IMG=$(ls in/*.img); echo "IMG=$IMG" >> $GITHUB_ENV
+          sudo losetup -fP --show "$IMG" | tee loopdev; LOOP=$(cat loopdev); echo "LOOP=$LOOP" >> $GITHUB_ENV
+          sudo sfdisk -l "$IMG"
+          mkdir -p m1 m2 m3
+          sudo mount -o ro ${LOOP}p1 m1; sudo mount -o ro ${LOOP}p2 m2; sudo mount -o ro ${LOOP}p3 m3
+
+      - name: Boot partition
+        run: |
+          set +e
+          echo "### blkid"; sudo blkid ${LOOP}p1 ${LOOP}p2 ${LOOP}p3 ${LOOP}p4
+          echo "### files"; ls -la m1 m1/overlays 2>/dev/null
+          echo "### cmdline.txt"; cat m1/cmdline.txt; echo
+          echo "### config.txt"; cat m1/config.txt
+          echo "### kernel7.img"; file m1/kernel7.img; ls -l m1/kernel7.img m1/ramdisk.img
+
+      - name: Ramdisk
+        run: |
+          set +e
+          mkdir rd && cd rd && zcat ../m1/ramdisk.img | sudo cpio -idm 2>/dev/null; cd ..
+          echo "### top level"; ls -la rd
+          echo "### /init"; file rd/init; ls -l rd/init
+          echo "### sepolicy / selinux files in ramdisk"; ls -la rd/sepolicy rd/plat_sepolicy* rd/*sepolicy* rd/selinux_version rd/*contexts* 2>&1 | head -20
+          echo "### fstab"; cat rd/fstab.rpi3
+          echo "### init.rc imports"; grep -n "^import" rd/init.rc rd/init.rpi3.rc 2>/dev/null
+          echo "### default.prop"; cat rd/default.prop
+          echo "### ueventd"; ls rd/ueventd*
+          echo "### /system and /vendor mount points exist?"; ls -ld rd/system rd/vendor rd/data rd/proc rd/sys rd/dev rd/sbin 2>&1
+          echo "### init dependencies"; ls -la rd/sbin 2>/dev/null | head; readelf -d rd/init 2>/dev/null | head -12 || true
+
+      - name: System and vendor
+        run: |
+          set +e
+          echo "### system top"; ls m2
+          echo "### build.prop"; grep -E "ro.build.(version|type|fingerprint)|ro.product.(device|name)|ro.hardware|ro.treble|ro.vndk|ro.opengles|egl|gralloc|hwcomposer|ro.zygote" m2/system/build.prop m2/build.prop 2>/dev/null | head -30
+          echo "### system selinux"; ls -la m2/system/etc/selinux 2>&1 | head; 
+          echo "### vendor selinux"; ls -la m3/etc/selinux 2>&1 | head
+          echo "### vendor manifest"; ls -la m3/manifest.xml m3/etc/vintf 2>&1 | head
+          echo "### vendor modules"; ls -la m3/lib/modules 2>&1
+          echo "### bootanimation"; ls -la m2/system/media/bootanimation.zip m2/media/bootanimation.zip 2>&1
+          echo "### hals"; ls m3/lib/hw m3/lib/egl m2/system/lib/egl 2>&1 | head -40
+          echo "### zygote/servicemanager rc"; ls m2/system/etc/init 2>&1 | head -40
+
+      - name: Debug copy (HDMI console, no reboot on panic)
+        run: |
+          set -e
+          sudo umount m1 m2 m3
+          mkdir w && sudo mount ${LOOP}p1 w
+          sudo sed -i 's#console=serial0,115200#console=tty1 console=serial0,115200 loglevel=7 ignore_loglevel panic=0#' w/cmdline.txt
+          echo "new cmdline:"; cat w/cmdline.txt
+          sudo umount w; sudo losetup -d "$LOOP"
+          mkdir out; cp "$IMG" out/TX-Android-debug.img
+          xz -T0 -3 out/TX-Android-debug.img; ls -la out
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: TX-Android-debug-image
+          path: out/TX-Android-debug.img.xz
+          compression-level: 0

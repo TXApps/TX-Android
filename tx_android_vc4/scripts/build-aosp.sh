@@ -34,6 +34,13 @@ lunch "${PRODUCT}-${VARIANT}"
 # WITH_DEXPREOPT=false: the host dex2oatd cannot load the boot image it just built inside the container
 # ("ANDROID_DATA not set and /data does not exist"). Without preopt the device compiles on first boot.
 if [ "$TX_GPU" = vc4 ]; then
+  # Mesa's EGL includes <android/native_window.h>, which in 8.1 lives in frameworks/native/libs/nativewindow.
+  EGLMK=external/mesa3d/src/egl/main/Android.mk
+  if ! grep -q TX_NATIVEWINDOW "$EGLMK"; then
+    sed -i '0,/^LOCAL_MODULE *:= *libGLES_mesa/s##LOCAL_C_INCLUDES += frameworks/native/libs/nativewindow/include frameworks/native/libs/arect/include \# TX_NATIVEWINDOW\
+LOCAL_MODULE := libGLES_mesa#' "$EGLMK"
+  fi
+  grep -n -B1 -A1 TX_NATIVEWINDOW "$EGLMK" || { echo "ERROR: could not patch $EGLMK"; grep -n LOCAL_MODULE "$EGLMK"; exit 1; }
   # Mesa 17 installs one gallium_dri.so; the loader asks for <driver>_dri.so, so add that name ourselves.
   make -j"${JOBS:-4}" WITH_DEXPREOPT=false libGLES_mesa gallium_dri gralloc.minigbm hwcomposer.drm
   ln -sf gallium_dri.so "$ANDROID_PRODUCT_OUT/system/lib/dri/vc4_dri.so"

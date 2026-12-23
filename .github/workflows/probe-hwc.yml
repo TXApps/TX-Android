@@ -1,0 +1,14 @@
+name: Probe drm_hwcomposer sources
+on: workflow_dispatch
+jobs:
+  p:
+    runs-on: ubuntu-22.04
+    steps:
+      - run: |
+          set +e
+          echo "--- drm_gralloc branches"; git ls-remote https://android.googlesource.com/platform/external/drm_gralloc 2>&1 | grep -E "oreo|iot|HEAD" | head -20
+          git clone -q --depth 1 -b oreo-mr1-1.2-iot-release https://android.googlesource.com/platform/external/drm_hwcomposer hwc
+          cd hwc; git log -1 --format='%h %ad %s' | head -1; ls
+          echo "--- Android.mk"; cat Android.mk
+          echo "--- gralloc_handle users"; grep -rn "gralloc_handle\|drm_gralloc\|gralloc_drm" --include=*.cpp --include=*.h --include=*.mk . | head -20
+          echo "--- platformdrmgeneric.cpp head"; sed -n 1,80p platformdrmgeneric.cpp

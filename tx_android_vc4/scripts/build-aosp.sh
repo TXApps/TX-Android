@@ -34,15 +34,12 @@ lunch "${PRODUCT}-${VARIANT}"
 # WITH_DEXPREOPT=false: the host dex2oatd cannot load the boot image it just built inside the container
 # ("ANDROID_DATA not set and /data does not exist"). Without preopt the device compiles on first boot.
 if [ "$TX_GPU" = vc4 ]; then
-  # Mesa's EGL includes <android/native_window.h>, which in 8.1 lives in frameworks/native/libs/nativewindow.
-  # Copy only the android/ headers: adding the whole nativewindow include dir would shadow system/window.h.
-  mkdir -p external/mesa3d/tx_include/android
-  cp -f frameworks/native/libs/nativewindow/include/android/*.h frameworks/native/libs/arect/include/android/*.h external/mesa3d/tx_include/android/
-  ls external/mesa3d/tx_include/android/
+  # Mesa's EGL needs <android/native_window.h> and <system/window.h> (nativewindow, which pulls in nativebase and arect).
+  NWINC="frameworks/native/libs/nativewindow/include frameworks/native/libs/nativebase/include frameworks/native/libs/arect/include"
+  for d in $NWINC; do [ -d "$d" ] || { echo "ERROR: missing $d"; exit 1; }; done
   EGLMK=$(grep -rlE "^LOCAL_MODULE *:= *libGLES_mesa" external/mesa3d --include=Android.mk | head -n1); echo "libGLES_mesa defined in: $EGLMK"
   if ! grep -q TX_NATIVEWINDOW "$EGLMK"; then
-    sed -i '0,/^LOCAL_MODULE *:= *libGLES_mesa/s##LOCAL_C_INCLUDES += external/mesa3d/tx_include \# TX_NATIVEWINDOW\
-LOCAL_MODULE := libGLES_mesa#' "$EGLMK"
+    awk -v inc="$NWINC" '!d && /^LOCAL_MODULE *:= *libGLES_mesa/ {print "LOCAL_C_INCLUDES += " inc " # TX_NATIVEWINDOW"; d=1} {print}' "$EGLMK" > "$EGLMK.tx" && mv "$EGLMK.tx" "$EGLMK"
   fi
   grep -n -B1 -A1 TX_NATIVEWINDOW "$EGLMK" || { echo "ERROR: could not patch $EGLMK"; grep -n LOCAL_MODULE "$EGLMK"; exit 1; }
   # Mesa 17 installs one gallium_dri.so; the loader asks for <driver>_dri.so, so add that name ourselves.

@@ -13,7 +13,6 @@ export LC_ALL=C
 export USER="${USER:-root}"
 export LOGNAME="${LOGNAME:-$USER}"
 export HOME="${HOME:-/root}"
-export TX_GPU="${TX_GPU:-vc4}"
 export USE_CCACHE=1
 export CCACHE_DIR=/ccache
 export ALLOW_MISSING_DEPENDENCIES=true
@@ -33,7 +32,7 @@ lunch "${PRODUCT}-${VARIANT}"
 # system + vendor partitions and the ramdisk that the Pi firmware boots next to the kernel
 # WITH_DEXPREOPT=false: the host dex2oatd cannot load the boot image it just built inside the container
 # ("ANDROID_DATA not set and /data does not exist"). Without preopt the device compiles on first boot.
-if [ "$TX_GPU" = vc4 ]; then
+{  # VC4 userspace stack (Mesa vc4 + minigbm + drm_hwcomposer)
   # Mesa's EGL needs <android/native_window.h> and <system/window.h> (nativewindow, which pulls in nativebase and arect).
   NWINC="frameworks/native/libs/nativewindow/include frameworks/native/libs/nativebase/include frameworks/native/libs/arect/include"
   for d in $NWINC; do [ -d "$d" ] || { echo "ERROR: missing $d"; exit 1; }; done
@@ -62,5 +61,5 @@ if [ "$TX_GPU" = vc4 ]; then
   make -j"${JOBS:-4}" WITH_DEXPREOPT=false libGLES_mesa gallium_dri gralloc.minigbm hwcomposer.drm
   ln -sf gallium_dri.so "$ANDROID_PRODUCT_OUT/system/lib/dri/vc4_dri.so"
   ls -l "$ANDROID_PRODUCT_OUT/system/lib/dri/" "$ANDROID_PRODUCT_OUT/system/lib/egl/" "$ANDROID_PRODUCT_OUT/vendor/lib/hw/" || true
-fi
+}
 make -j"${JOBS:-4}" WITH_DEXPREOPT=false systemimage vendorimage ramdisk

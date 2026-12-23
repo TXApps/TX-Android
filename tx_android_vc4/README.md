@@ -45,8 +45,8 @@ from the 3B+ and 3B device trees at build time. If the 3A+ does not boot with it
 | Part | Source |
 |---|---|
 | Android | AOSP `android-8.1.0_r81` (branch is a workflow input) |
-| Kernel | [`raspberrypi/linux`](https://github.com/raspberrypi/linux) `rpi-4.14.y` + `tx_rpi3.fragment` (Binder, ashmem, ION, SELinux, cgroups, zram, brcmfmac, Bluetooth HCI UART) |
-| Graphics | Software rendering: SwiftShader (GLES) on a framebuffer gralloc and the AOSP sample HWC. No GPU acceleration |
+| Kernel | [`raspberrypi/linux`](https://github.com/raspberrypi/linux) `rpi-4.14.y` + `tx_rpi3.fragment` (Binder, ashmem, ION, SELinux, cgroups, zram, brcmfmac, Bluetooth HCI UART, DRM/VC4, CMA, 3G/1G split) |
+| Graphics | VC4 hardware acceleration: Mesa 17 `vc4` Gallium driver (GLES), `minigbm` gralloc and `drm_hwcomposer` (HWC2) on the kernel's DRM/KMS driver (`vc4-kms-v3d` overlay). Experimental on Android 8.1 |
 | HALs | audio (tinyalsa), lights, memtrack, GPS, Bluetooth, Wi-Fi, USB, power, keymaster, DRM |
 | Boot | Raspberry Pi firmware loads `kernel7.img` and `ramdisk.img`; Android mounts `/system`, `/vendor`, `/data` from the SD card |
 | Firmware | Raspberry Pi boot files, Broadcom Wi-Fi (`brcmfmac`) and Bluetooth (`.hcd`) firmware, fetched at build time |
@@ -118,8 +118,8 @@ docs/                           Logo
 ## Known limitations
 
 - **Untested.** Nothing has been built or booted on hardware yet.
-- **No GPU acceleration.** Rendering is done in software, so expect a slow UI, 720p at best, and no 3D games.
-- **Graphics path is unverified.** It uses AOSP's sample gralloc/HWC modules instead of the proprietary blobs that other ports use; if the screen stays black, start there.
+- **VC4 is experimental on 8.1.** The same stack is proven on Android 9/10 ports, but not on 8.1; the Mesa, `minigbm` and `drm_hwcomposer` modules are ported here and untested on hardware. If the screen stays black, start there. The `tx_android/` folder holds the software-rendering (SwiftShader) build for comparison.
+- **GPU memory** is the CMA pool set by the `vc4-kms-v3d,cma-N` overlay (128 MB on 3A+/Zero 2 W, 256 MB on 3B+/CM3). On 512 MB boards this leaves little RAM for apps.
 - **Plain Raspberry Pi kernel.** No `sdcardfs` (Android falls back to FUSE) and no `xt_qtaguid` (per-app data usage stats do not work).
 - **Zero 2 W Wi-Fi** may not work: the 4.14 `brcmfmac` driver may not recognise the CYW43436 chip.
 - **Audio** uses the tinyalsa HAL inherited from the LineageOS port and is untested.

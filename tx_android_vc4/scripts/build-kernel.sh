@@ -29,17 +29,13 @@ CLASSMAP="$SRC/security/selinux/include/classmap.h"
 sed -i 's|^#error New address family defined, please update secclass_map\.|/* TX Android: guard disabled, newer host glibc reports a larger PF_MAX than 4.14 knows */|' "$CLASSMAP"
 if grep -q '^#error New address family defined' "$CLASSMAP"; then echo "ERROR: could not patch $CLASSMAP"; exit 1; fi
 
-GPU="${GPU:-vc4}"
-FRAGS=("$ROOT/device/txandroid/rpi3-common/kernel/tx_rpi3.fragment")
-[ "$GPU" = vc4 ] && FRAGS+=("$ROOT/device/txandroid/rpi3-common/kernel/tx_vc4.fragment")
-echo "GPU mode: $GPU"
+FRAGS=("$ROOT/device/txandroid/rpi3-common/kernel/tx_rpi3.fragment" "$ROOT/device/txandroid/rpi3-common/kernel/tx_vc4.fragment")
 "${KMAKE[@]}" bcm2709_defconfig
 (cd "$SRC" && scripts/kconfig/merge_config.sh -m -O "$OUT" "$OUT/.config" "${FRAGS[@]}")
 "${KMAKE[@]}" olddefconfig
 
 # merge_config silently drops symbols that do not exist on this branch; fail on the ones Android cannot live without.
-need_y="VMSPLIT_3G ANDROID_BINDER_IPC ASHMEM SYNC_FILE SECURITY_SELINUX SECURITY_SELINUX_BOOTPARAM_VALUE FB_BCM2708 CFG80211 BT_HCIUART"
-[ "$GPU" = vc4 ] && need_y="$need_y DRM_VC4 CMA"
+need_y="VMSPLIT_3G ANDROID_BINDER_IPC ASHMEM SYNC_FILE SECURITY_SELINUX SECURITY_SELINUX_BOOTPARAM_VALUE FB_BCM2708 CFG80211 BT_HCIUART DRM_VC4 CMA DMA_CMA"
 need_m="BRCMFMAC BRCMUTIL"
 bad=0
 grep -q "^CONFIG_ARCH_MMAP_RND_BITS=16" "$OUT/.config" && echo "  [ok]      CONFIG_ARCH_MMAP_RND_BITS=16" || { echo "  [MISSING] CONFIG_ARCH_MMAP_RND_BITS=16"; bad=1; }
@@ -64,7 +60,5 @@ done
 for d in bcm2710-rpi-3-b-plus bcm2710-rpi-3-a-plus bcm2710-rpi-cm3 bcm2710-rpi-zero-2-w; do
   [ -f "$OUT/arch/arm/boot/dts/$d.dtb" ] || { echo "ERROR: $d.dtb was not built"; exit 1; }
 done
-if [ "$GPU" = vc4 ]; then
-  [ -f "$OUT/arch/arm/boot/dts/overlays/vc4-kms-v3d.dtbo" ] || { echo "ERROR: vc4-kms-v3d.dtbo was not built"; exit 1; }
-fi
+[ -f "$OUT/arch/arm/boot/dts/overlays/vc4-kms-v3d.dtbo" ] || { echo "ERROR: vc4-kms-v3d.dtbo was not built"; exit 1; }
 echo "Kernel build done: $OUT/arch/arm/boot/zImage"

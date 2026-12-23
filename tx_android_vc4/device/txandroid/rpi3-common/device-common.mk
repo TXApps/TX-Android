@@ -73,7 +73,7 @@ PRODUCT_PACKAGES += \
     android.hardware.gnss@1.0-impl \
     gps.rpi3
 
-# Graphics (software rendering, see BoardConfigCommon.mk)
+# Graphics: VC4 (Mesa 17 vc4 Gallium driver + minigbm gralloc + drm_hwcomposer HWC2 on the kernel's DRM/KMS driver)
 PRODUCT_PACKAGES += \
     android.hardware.graphics.allocator@2.0-impl \
     android.hardware.graphics.allocator@2.0-service \
@@ -83,11 +83,7 @@ PRODUCT_PACKAGES += \
     android.hardware.memtrack@1.0-impl \
     android.hardware.memtrack@1.0-service \
     libyuv \
-    memtrack.rpi3
-
-TX_GPU ?= vc4
-ifeq ($(TX_GPU),vc4)
-PRODUCT_PACKAGES += \
+    memtrack.rpi3 \
     libGLES_mesa \
     gallium_dri \
     gralloc.minigbm \
@@ -96,16 +92,6 @@ PRODUCT_PROPERTY_OVERRIDES += \
     ro.hardware.egl=mesa \
     ro.hardware.gralloc=minigbm \
     ro.hardware.hwcomposer=drm
-else
-PRODUCT_PACKAGES += \
-    gralloc.default \
-    hwcomposer.default \
-    libEGL_swiftshader \
-    libGLESv1_CM_swiftshader \
-    libGLESv2_swiftshader
-PRODUCT_PROPERTY_OVERRIDES += \
-    ro.hardware.egl=swiftshader
-endif
 
 # I2C tools
 PRODUCT_PACKAGES += \

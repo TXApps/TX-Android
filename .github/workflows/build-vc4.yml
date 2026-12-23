@@ -62,7 +62,6 @@ jobs:
       AOSP_BRANCH: ${{ inputs.aosp_branch }}
       KERNEL_BRANCH: ${{ inputs.kernel_branch }}
       VARIANT: ${{ inputs.variant }}
-      GPU: vc4
       DEVICE: ${{ matrix.device }}
     steps:
       # AOSP needs ~100 GB with a shallow sync + build. This merges the free space of / and /mnt into the
@@ -132,17 +131,15 @@ jobs:
           mkdir -p aosp ccache
           cd aosp
           repo init -u https://android.googlesource.com/platform/manifest -b "$AOSP_BRANCH" --depth=1 --no-tags
-          if [ "$GPU" = vc4 ]; then
-            # Android 8.1 (Android Things) branches that pair minigbm with drm_hwcomposer and know the vc4 backend
-            mkdir -p .repo/local_manifests
-            cat > .repo/local_manifests/tx_vc4.xml <<'XML'
+          # Android 8.1 (Android Things) branches that pair minigbm with drm_hwcomposer and know the vc4 backend
+          mkdir -p .repo/local_manifests
+          cat > .repo/local_manifests/tx_vc4.xml <<'XML'
           <manifest>
             <remove-project name="platform/external/drm_hwcomposer" />
             <project path="external/drm_hwcomposer" name="platform/external/drm_hwcomposer" remote="aosp" revision="oreo-mr1-1.2-iot-release" />
             <project path="external/minigbm" name="platform/external/minigbm" remote="aosp" revision="oreo-mr1-1.2-iot-release" />
           </manifest>
           XML
-          fi
           repo sync -c -j8 --no-tags --no-clone-bundle --force-sync --optimized-fetch --retry-fetches=5
           # The build never reads git history. Dropping .repo frees ~10 GB; the first full build filled the
           # 101 GB volume at 98 % (source + ccache + out/).
@@ -154,17 +151,14 @@ jobs:
         working-directory: aosp
         run: |
           missing=0
-          for p in external/swiftshader hardware/libhardware/modules/gralloc hardware/libhardware/modules/hwcomposer \
-                   hardware/broadcom/wlan external/tinyalsa hardware/interfaces/graphics/composer/2.1 \
+          for p in hardware/broadcom/wlan external/tinyalsa hardware/interfaces/graphics/composer/2.1 \
                    build/target/product/go_defaults.mk; do
             if [ -e "$p" ]; then echo "ok      $p"; else echo "MISSING $p"; missing=1; fi
           done
-          if [ "$GPU" = vc4 ]; then
-            for p in external/minigbm/Android.mk external/drm_hwcomposer/platformminigbm.cpp \
-                     external/mesa3d/src/gallium/drivers/vc4/Android.mk external/libdrm; do
-              if [ -e "$p" ]; then echo "ok      $p"; else echo "MISSING $p"; missing=1; fi
-            done
-          fi
+          for p in external/minigbm/Android.mk external/drm_hwcomposer/platformminigbm.cpp \
+                   external/mesa3d/src/gallium/drivers/vc4/Android.mk external/libdrm; do
+            if [ -e "$p" ]; then echo "ok      $p"; else echo "MISSING $p"; missing=1; fi
+          done
           [ -e build/target/product/go_defaults_512.mk ] && echo "info    go_defaults_512.mk present (used by 512 MB devices)" \
                                                           || echo "info    go_defaults_512.mk absent, 512 MB devices use go_defaults.mk + low_ram"
           [ "$missing" = 0 ] || { echo "::error::The synced AOSP branch lacks modules this port relies on (see MISSING above). Try another 8.1 tag."; exit 1; }
@@ -198,7 +192,6 @@ jobs:
             -v "$GITHUB_WORKSPACE/ccache:/ccache" \
             -v "$GITHUB_WORKSPACE/tx_android_vc4/scripts:/scripts:ro" \
             -e JOBS=$(( $(nproc) - 1 )) \
-            -e TX_GPU="$GPU" \
             -e TX_CHECK_ONLY="${{ inputs.check_only && '1' || '' }}" \
             txandroid-builder \
             nice -n 10 timeout "${REMAIN}s" /scripts/build-aosp.sh "tx_${DEVICE}" "$VARIANT" \

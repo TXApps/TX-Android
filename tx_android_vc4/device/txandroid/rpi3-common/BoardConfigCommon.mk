@@ -36,21 +36,12 @@ BOARD_CUSTOM_BT_CONFIG := $(TX_COMMON_PATH)/bluetooth/vnd_rpi3.txt
 BOARD_HAVE_BLUETOOTH := true
 BOARD_HAVE_BLUETOOTH_BCM := true
 
-# Graphics. TX_GPU (environment, set by the workflow input "gpu") picks the stack:
-#  swiftshader (default): software GLES + framebuffer gralloc + the AOSP sample HWC1 module
-#                         (gralloc.default / hwcomposer.default). No GPU acceleration.
-#  vc4: Mesa 17 vc4 Gallium driver (libGLES_mesa) + minigbm gralloc + drm_hwcomposer (HWC2) on the
-#       kernel's DRM/KMS driver. Experimental on 8.1.
-TX_GPU ?= vc4
-ifeq ($(TX_GPU),vc4)
+# Graphics: VC4 (Mesa 17 vc4 Gallium driver, minigbm gralloc, drm_hwcomposer HWC2 on DRM/KMS). Experimental on 8.1.
 BOARD_GPU_DRIVERS := vc4
 BOARD_USES_MINIGBM := true
 BOARD_USES_DRM_HWCOMPOSER := true
 BOARD_DRM_HWCOMPOSER_BUFFER_IMPORTER := minigbm
 TARGET_USES_HWC2 := true
-else
-TARGET_USES_HWC2 := false
-endif
 USE_OPENGL_RENDERER := true
 NUM_FRAMEBUFFER_SURFACE_BUFFERS := 2
 

@@ -42,6 +42,12 @@ if [ "$TX_GPU" = vc4 ]; then
     awk -v inc="$NWINC" '!d && /^LOCAL_MODULE *:= *libGLES_mesa/ {print "LOCAL_C_INCLUDES += " inc " # TX_NATIVEWINDOW"; d=1} {print}' "$EGLMK" > "$EGLMK.tx" && mv "$EGLMK.tx" "$EGLMK"
   fi
   grep -n -B1 -A1 TX_NATIVEWINDOW "$EGLMK" || { echo "ERROR: could not patch $EGLMK"; grep -n LOCAL_MODULE "$EGLMK"; exit 1; }
+  # The 8.1 libdrm headers predate the plane rotation defines that this drm_hwcomposer uses (values from the kernel UAPI).
+  HWC=external/drm_hwcomposer/drmdisplaycompositor.cpp
+  if ! grep -q TX_ROTATE "$HWC"; then
+    awk '!d && /^#include/ {print "// TX_ROTATE\n#ifndef DRM_MODE_ROTATE_0\n#define DRM_MODE_ROTATE_0 (1<<0)\n#define DRM_MODE_ROTATE_90 (1<<1)\n#define DRM_MODE_ROTATE_180 (1<<2)\n#define DRM_MODE_ROTATE_270 (1<<3)\n#endif\n#ifndef DRM_MODE_REFLECT_X\n#define DRM_MODE_REFLECT_X (1<<4)\n#define DRM_MODE_REFLECT_Y (1<<5)\n#endif"; d=1} {print}' "$HWC" > "$HWC.tx" && mv "$HWC.tx" "$HWC"
+  fi
+  grep -n -A12 TX_ROTATE "$HWC" | head -14
   # Mesa 17 installs one gallium_dri.so; the loader asks for <driver>_dri.so, so add that name ourselves.
   make -j"${JOBS:-4}" WITH_DEXPREOPT=false libGLES_mesa gallium_dri gralloc.minigbm hwcomposer.drm
   ln -sf gallium_dri.so "$ANDROID_PRODUCT_OUT/system/lib/dri/vc4_dri.so"

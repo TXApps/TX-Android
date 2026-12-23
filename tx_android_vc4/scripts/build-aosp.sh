@@ -41,6 +41,14 @@ lunch "${PRODUCT}-${VARIANT}"
     awk -v inc="$NWINC" '!d && /^LOCAL_MODULE *:= *libGLES_mesa/ {print "LOCAL_C_INCLUDES += " inc " # TX_NATIVEWINDOW"; d=1} {print}' "$EGLMK" > "$EGLMK.tx" && mv "$EGLMK.tx" "$EGLMK"
   fi
   grep -n -B1 -A1 TX_NATIVEWINDOW "$EGLMK" || { echo "ERROR: could not patch $EGLMK"; grep -n LOCAL_MODULE "$EGLMK"; exit 1; }
+  # drm_hwcomposer's generic importer (compiled for every backend) includes <gralloc_handle.h> from external/drm_gralloc.
+  echo "---- external/drm_gralloc:"; ls external/drm_gralloc 2>&1 | head
+  echo "---- external/drm_hwcomposer/Android.mk (excerpt):"; grep -nE "IMPORTER|minigbm|drm_gralloc|LOCAL_C_INCLUDES|platform" external/drm_hwcomposer/Android.mk | head -40
+  HWCMK=external/drm_hwcomposer/Android.mk
+  if [ -d external/drm_gralloc ] && ! grep -q TX_DRMGRALLOC "$HWCMK"; then
+    awk '!d && /^LOCAL_MODULE *:= *hwcomposer\.drm/ {print "LOCAL_C_INCLUDES += external/drm_gralloc # TX_DRMGRALLOC"; d=1} {print}' "$HWCMK" > "$HWCMK.tx" && mv "$HWCMK.tx" "$HWCMK"
+  fi
+  grep -n TX_DRMGRALLOC "$HWCMK" || echo "WARN: drm_gralloc include not added"
   # The 8.1 libdrm headers predate the plane rotation defines that this drm_hwcomposer uses (values from the kernel UAPI).
   HWC=external/drm_hwcomposer/drmdisplaycompositor.cpp
   if ! grep -q TX_ROTATE "$HWC"; then

@@ -33,7 +33,7 @@ jobs:
         run: |
           set -e
           sudo apt-get update -qq
-          sudo apt-get install -y -qq qemu-system-arm device-tree-compiler flex bison libssl-dev bc gcc-arm-linux-gnueabihf cpio file binutils-arm-linux-gnueabihf >/dev/null
+          sudo apt-get install -y -qq qemu-system-arm device-tree-compiler flex bison libssl-dev bc gcc-9 gcc-9-arm-linux-gnueabihf gcc-arm-linux-gnueabihf cpio file binutils-arm-linux-gnueabihf >/dev/null
           qemu-system-arm --version | head -1
           git clone -q --depth 1 -b rpi-4.14.y https://github.com/raspberrypi/linux ksrc
           python3 - <<'PY'
@@ -45,7 +45,7 @@ jobs:
           open(p,'w').write(s)
           PY
           sed -i 's|^#error New address family defined, please update secclass_map\.|/* guard disabled */|' ksrc/security/selinux/include/classmap.h
-          K="make -s -C ksrc ARCH=arm CROSS_COMPILE=arm-linux-gnueabihf- HOSTCFLAGS=-fcommon"
+          K="make -s -C ksrc ARCH=arm CROSS_COMPILE=arm-linux-gnueabihf- CC=arm-linux-gnueabihf-gcc-9 HOSTCC=gcc-9 HOSTCFLAGS=-fcommon"
           $K bcm2709_defconfig
           (cd ksrc && scripts/kconfig/merge_config.sh -m -O . .config ../tx_android/device/txandroid/rpi3-common/kernel/tx_rpi3.fragment >/dev/null)
           $K olddefconfig

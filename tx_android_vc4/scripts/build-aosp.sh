@@ -42,9 +42,11 @@ lunch "${PRODUCT}-${VARIANT}"
   fi
   grep -n -B1 -A1 TX_NATIVEWINDOW "$EGLMK" || { echo "ERROR: could not patch $EGLMK"; grep -n LOCAL_MODULE "$EGLMK"; exit 1; }
   # drm_hwcomposer's generic importer (compiled for every backend) includes <gralloc_handle.h> from external/drm_gralloc.
-  echo "---- external/drm_gralloc:"; ls external/drm_gralloc 2>&1 | head
-  echo "---- external/drm_hwcomposer/Android.mk (excerpt):"; grep -nE "IMPORTER|minigbm|drm_gralloc|LOCAL_C_INCLUDES|platform" external/drm_hwcomposer/Android.mk | head -40
+  echo "---- external/drm_gralloc:"; ls external/drm_gralloc 2>&1 | head || true
+  echo "---- external/drm_hwcomposer/Android.mk (excerpt):"; grep -nE "IMPORTER|minigbm|drm_gralloc|LOCAL_C_INCLUDES|platform" external/drm_hwcomposer/Android.mk | head -40 || true
   HWCMK=external/drm_hwcomposer/Android.mk
+  # Only the gralloc_handle.h header is wanted: switch off the project's own module definitions.
+  for f in external/drm_gralloc/Android.mk external/drm_gralloc/Android.bp; do [ -e "$f" ] && mv "$f" "$f.tx"; done
   if [ -d external/drm_gralloc ] && ! grep -q TX_DRMGRALLOC "$HWCMK"; then
     awk '!d && /^LOCAL_MODULE *:= *hwcomposer\.drm/ {print "LOCAL_C_INCLUDES += external/drm_gralloc # TX_DRMGRALLOC"; d=1} {print}' "$HWCMK" > "$HWCMK.tx" && mv "$HWCMK.tx" "$HWCMK"
   fi

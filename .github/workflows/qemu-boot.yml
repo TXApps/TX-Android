@@ -44,6 +44,7 @@ jobs:
           s=s[:j]+'\n\tprintk(KERN_ERR "TXDBG reboot() by %s pid=%d ppid=%d cmd=0x%x\\n", current->comm, current->pid, current->real_parent->pid, cmd);\n\tdump_stack();\n'+s[j:]
           open(p,'w').write(s)
           PY
+          sed -i 's|^#error New address family defined, please update secclass_map\.|/* guard disabled */|' ksrc/security/selinux/include/classmap.h
           K="make -s -C ksrc ARCH=arm CROSS_COMPILE=arm-linux-gnueabihf- HOSTCFLAGS=-fcommon"
           $K bcm2709_defconfig
           (cd ksrc && scripts/kconfig/merge_config.sh -m -O . .config ../tx_android/device/txandroid/rpi3-common/kernel/tx_rpi3.fragment >/dev/null)

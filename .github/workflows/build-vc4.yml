@@ -22,6 +22,10 @@ on:
         description: "raspberrypi/linux branch"
         type: string
         default: rpi-4.14.y
+      check_only:
+        description: "Only compile the VC4 modules (Mesa, minigbm, drm_hwcomposer), keep going after errors and list them all. No image."
+        type: boolean
+        default: false
       publish_release:
         description: "Publish a GitHub Release with the images"
         type: boolean
@@ -113,9 +117,11 @@ jobs:
           restore-keys: ccache-${{ matrix.device }}-
 
       - name: Build kernel
+        if: ${{ !inputs.check_only }}
         run: tx_android_vc4/scripts/build-kernel.sh "$GITHUB_WORKSPACE/work"
 
       - name: Fetch firmware
+        if: ${{ !inputs.check_only }}
         run: tx_android_vc4/scripts/fetch-firmware.sh "$GITHUB_WORKSPACE/work" "$DEVICE"
 
       - name: Free the kernel sources (only the built output is needed later)
@@ -193,11 +199,13 @@ jobs:
             -v "$GITHUB_WORKSPACE/tx_android_vc4/scripts:/scripts:ro" \
             -e JOBS=$(( $(nproc) - 1 )) \
             -e TX_GPU="$GPU" \
+            -e TX_CHECK_ONLY="${{ inputs.check_only && '1' || '' }}" \
             txandroid-builder \
             nice -n 10 timeout "${REMAIN}s" /scripts/build-aosp.sh "tx_${DEVICE}" "$VARIANT" \
             || { rc=$?; [ "$rc" = 124 ] && echo "::warning::Time budget reached. The ccache is saved; run the workflow again to continue."; exit $rc; }
 
       - name: Assemble SD card image
+        if: ${{ !inputs.check_only }}
         run: |
           tx_android_vc4/scripts/mkimg.sh "$DEVICE" \
             "aosp/out/target/product/$DEVICE" \
@@ -206,13 +214,14 @@ jobs:
             "$GITHUB_WORKSPACE/dist"
 
       - uses: actions/upload-artifact@v4
+        if: ${{ !inputs.check_only }}
         with:
           name: TX-Android-8.1-Go-${{ matrix.device }}-vc4
           path: dist/*.img.xz
           compression-level: 0
 
       - name: Publish release
-        if: ${{ inputs.publish_release }}
+        if: ${{ inputs.publish_release && !inputs.check_only }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: |

@@ -49,6 +49,16 @@ if [ "$TX_GPU" = vc4 ]; then
   fi
   grep -n -A12 TX_ROTATE "$HWC" | head -14
   # Mesa 17 installs one gallium_dri.so; the loader asks for <driver>_dri.so, so add that name ourselves.
+  if [ -n "${TX_CHECK_ONLY:-}" ]; then
+    # Compile-check mode: keep going after the first error so that ALL VC4 build problems show up in one run.
+    set +e
+    NINJA_ARGS="-k 0" make -k -j"${JOBS:-4}" WITH_DEXPREOPT=false NINJA_ARGS="-k 0" libGLES_mesa gallium_dri gralloc.minigbm hwcomposer.drm 2>&1 | tee /tmp/vc4-check.log
+    RC=${PIPESTATUS[0]}
+    echo "================ VC4 CHECK SUMMARY (exit $RC) ================"
+    grep -E "error:|fatal error|undefined reference|No rule to make|FAILED:" /tmp/vc4-check.log | sed 's/^.*\(external\|out\)\//\1\//' | sort | uniq -c | sort -rn | head -80
+    ls -l "$ANDROID_PRODUCT_OUT/system/lib/egl/" "$ANDROID_PRODUCT_OUT/system/lib/dri/" "$ANDROID_PRODUCT_OUT/system/lib/hw/" "$ANDROID_PRODUCT_OUT/vendor/lib/egl/" "$ANDROID_PRODUCT_OUT/vendor/lib/hw/" 2>&1 | head -40
+    exit $RC
+  fi
   make -j"${JOBS:-4}" WITH_DEXPREOPT=false libGLES_mesa gallium_dri gralloc.minigbm hwcomposer.drm
   ln -sf gallium_dri.so "$ANDROID_PRODUCT_OUT/system/lib/dri/vc4_dri.so"
   ls -l "$ANDROID_PRODUCT_OUT/system/lib/dri/" "$ANDROID_PRODUCT_OUT/system/lib/egl/" "$ANDROID_PRODUCT_OUT/vendor/lib/hw/" || true

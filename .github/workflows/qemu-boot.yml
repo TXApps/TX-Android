@@ -76,7 +76,7 @@ jobs:
       - name: Serial log
         if: always()
         run: |
-          echo "=============== first 150 lines"; head -150 serial.log | cut -c1-220
+          echo "=============== FIRST BOOT from init"; awk '/init first stage/{f=1} f' serial.log | grep -v "^\[ *[0-9.]*\] \[<" | head -90 | cut -c1-260
           echo "=============== init / selinux / panic / mount lines"
           grep -nE "init:|selinux|SELinux|avc:|Kernel panic|panic|Attempted|VFS|Unable to mount|mount|fs_mgr|EXT4|mmcblk|ueventd|servicemanager|zygote|surfaceflinger|reboot|Reboot|restart|critical|Oops|BUG" serial.log | cut -c1-220 | head -150
           echo "=============== last 60 lines"; tail -60 serial.log | cut -c1-220

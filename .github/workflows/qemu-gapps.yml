@@ -1,0 +1,128 @@
+name: QEMU boot test with GApps (MindTheGapps 8.1 pico/nano)
+# Boots the kernel + ramdisk + SD image of an earlier build in QEMU (Raspberry Pi 2 machine, 32-bit
+# bcm2709 kernel) and prints the serial console, to see where Android's early boot dies.
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: "Run id of the build that made the image"
+        default: "50729556382"
+      artifact:
+        description: "Artifact name"
+        default: "TX-Android-8.1-Go-rpi3a_plus"
+      seconds:
+        description: "How long to let it run"
+        default: "420"
+permissions:
+  actions: read
+  contents: read
+jobs:
+  qemu:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: ${{ inputs.artifact }}
+          run-id: ${{ inputs.run_id }}
+          github-token: ${{ github.token }}
+          path: in
+
+      - name: Tools + debug kernel (same config as the image, plus a reboot() tracer)
+        run: |
+          set -e
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq qemu-system-arm device-tree-compiler flex bison libssl-dev bc gcc-9 gcc-9-arm-linux-gnueabihf gcc-arm-linux-gnueabihf cpio file binutils-arm-linux-gnueabihf >/dev/null
+          qemu-system-arm --version | head -1
+          git clone -q --depth 1 -b rpi-4.14.y https://github.com/raspberrypi/linux ksrc
+          python3 - <<'PY'
+          p='ksrc/kernel/reboot.c'
+          s=open(p).read()
+          i=s.index('SYSCALL_DEFINE4(reboot')
+          j=s.index('{',i)+1
+          s=s[:j]+'\n\tprintk(KERN_ERR "TXDBG reboot() by %s pid=%d ppid=%d cmd=0x%x\\n", current->comm, current->pid, current->real_parent->pid, cmd);\n\tdump_stack();\n'+s[j:]
+          open(p,'w').write(s)
+          PY
+          sed -i 's|^#error New address family defined, please update secclass_map\.|/* guard disabled */|' ksrc/security/selinux/include/classmap.h
+          K="make -s -C ksrc ARCH=arm CROSS_COMPILE=arm-linux-gnueabihf- CC=arm-linux-gnueabihf-gcc-9 HOSTCC=gcc-9 HOSTCFLAGS=-fcommon"
+          $K bcm2709_defconfig
+          (cd ksrc && scripts/kconfig/merge_config.sh -m -O . .config ../tx_android/device/txandroid/rpi3-common/kernel/tx_rpi3.fragment >/dev/null)
+          $K olddefconfig
+          grep -E "VMSPLIT|MMAP_RND|PAGE_OFFSET" ksrc/.config
+          $K -j"$(nproc)" zImage bcm2709-rpi-2-b.dtb
+          ls -l ksrc/arch/arm/boot/zImage ksrc/arch/arm/boot/dts/bcm2709-rpi-2-b.dtb
+
+      - name: Unpack the image
+        run: |
+          set -e
+          xz -dk in/*.img.xz
+          IMG=$(ls in/*.img); echo "IMG=$IMG" >> $GITHUB_ENV
+          LOOP=$(sudo losetup -fP --show "$IMG"); sudo partprobe $LOOP || true; sleep 3; sudo udevadm settle; mkdir m1; sudo mount -o ro ${LOOP}p1 m1
+          cp m1/kernel7.img m1/ramdisk.img m1/cmdline.txt .
+          mkdir rd && cd rd && zcat ../ramdisk.img 2>/dev/null | cpio -idm 2>/dev/null || (xz -dc ../ramdisk.img || lz4 -dc ../ramdisk.img) | cpio -idm; cd ..
+          sudo apt-get install -y -qq binutils-arm-linux-gnueabihf file >/dev/null
+          file rd/init; arm-linux-gnueabihf-readelf -A rd/init | head -30
+          sudo umount m1; sudo losetup -d $LOOP
+          ls -l kernel7.img ramdisk.img; cat cmdline.txt
+
+      - name: Download MindTheGapps (8.1.0 arm) and inject it into /system
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -e
+          gh api repos/MindTheGapps/8.1.0-arm/releases --jq '.[]|.tag_name+" "+(.assets|map(.name)|join(" "))' | head -5
+          URL=$(gh api repos/MindTheGapps/8.1.0-arm/releases --jq '[.[].assets[]|select(.name|test("arm-.*zip$"))][0].browser_download_url')
+          [ -n "$URL" ] && [ "$URL" != null ] || { echo "ERROR: no MindTheGapps 8.1.0 arm zip found"; exit 1; }
+          echo "Using $URL"; curl -fsSL -o gapps.zip "$URL"; ls -l gapps.zip
+          mkdir gz && unzip -q gapps.zip -d gz; ls gz; du -sh gz/system 2>/dev/null || find gz -maxdepth 2 | head -30
+          LOOP=$(sudo losetup -fP --show "$IMG"); sudo partprobe $LOOP || true; sleep 3; sudo udevadm settle
+          mkdir m2; sudo mount ${LOOP}p2 m2; df -h m2 | tail -1
+          sudo cp -a gz/system/. m2/
+          sudo find m2/priv-app m2/app -newer gapps.zip -maxdepth 1 | head -20
+          ls m2/priv-app | head -30
+          sudo umount m2; sudo losetup -d $LOOP
+          echo "GApps injected"
+
+      - name: Boot in QEMU
+        continue-on-error: true
+        run: |
+          CMD=$(sed 's/initrd=[^ ]* //; s/console=serial0,115200/console=ttyAMA0,115200 earlycon=pl011,0x3f201000 loglevel=7 ignore_loglevel printk.devkmsg=on panic=0/' cmdline.txt)
+          echo "cmdline: $CMD"
+          timeout ${{ inputs.seconds }} qemu-system-arm -M raspi2b -m 1G -display none -monitor none \
+            -kernel ksrc/arch/arm/boot/zImage -initrd ramdisk.img -dtb ksrc/arch/arm/boot/dts/bcm2709-rpi-2-b.dtb \
+            -drive file="$IMG",if=sd,format=raw -append "$CMD" -d int,guest_errors -D qemu.log -serial file:serial.log || echo "qemu exit: $?"
+          wc -l serial.log
+
+      - name: QEMU exceptions near the crash
+        if: always()
+        run: |
+          grep -n "Taking exception" qemu.log | head -20
+          grep -n -B2 -A12 "Undefined" qemu.log | head -60
+          echo "--- last exceptions"; grep -B1 -A3 "Undefined" qemu.log | tail -30
+          LASTPC=$(grep -A3 "Undefined" qemu.log | grep -o "PC 0x[0-9a-f]*" | tail -1 | cut -d' ' -f2); echo "lastpc=$LASTPC"
+          if [ -n "$LASTPC" ]; then A=$((LASTPC-16)); B=$((LASTPC+8)); arm-linux-gnueabihf-objdump -d -M force-thumb --start-address=$A --stop-address=$B rd/init | tail -12; arm-linux-gnueabihf-objdump -d --start-address=$A --stop-address=$B rd/init | tail -8; fi
+          echo "--- init disasm at fault"
+          arm-linux-gnueabihf-objdump -d -M force-thumb --start-address=0xb3ae0 --stop-address=0xb3b08 rd/init | tail -14
+          PC=$(grep -m1 -A3 "Taking exception 1 " qemu.log | grep -o "pc=[0-9a-f]*\|PC *[0-9a-f]*" | head -1); echo "$PC"
+
+      - name: Ramdisk rc scan
+        if: always()
+        run: |
+          cd rd; ls -la | head -40
+          echo "--- reboot/powerctl/critical/mount_all in rc files"; grep -nE "reboot|powerctl|critical|mount_all|exec_start|exec " *.rc | head -40
+          echo "--- init.rpi3.rc"; sed -n 1,80p init.rpi3.rc
+
+      - name: Serial log
+        if: always()
+        run: |
+          echo "=============== FIRST BOOT from init"; awk '/init first stage/{f=1} f' serial.log | grep -v "^\[ *[0-9.]*\] \[<" | head -90 | cut -c1-260
+          echo "=============== init / selinux / panic / mount lines"
+          grep -nE "init:|selinux|SELinux|avc:|Kernel panic|panic|Attempted|VFS|Unable to mount|mount|fs_mgr|EXT4|mmcblk|ueventd|servicemanager|zygote|surfaceflinger|reboot|Reboot|restart|critical|Oops|BUG" serial.log | cut -c1-220 | head -150
+          echo "=============== last 60 lines"; tail -60 serial.log | cut -c1-220
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: qemu-gapps-serial-log
+          path: serial.log

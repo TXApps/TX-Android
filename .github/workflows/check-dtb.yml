@@ -1,0 +1,32 @@
+name: Check dtb framebuffer node
+on:
+  workflow_dispatch:
+    inputs:
+      run_id: { description: "Build run id", default: "51249888878" }
+      artifact: { description: "Artifact name", default: "TX-Android-8.1-Go-rpi3a_plus" }
+permissions:
+  actions: read
+  contents: read
+jobs:
+  dtb:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: ${{ inputs.artifact }}
+          run-id: ${{ inputs.run_id }}
+          github-token: ${{ github.token }}
+          path: in
+      - name: Inspect the dtb
+        run: |
+          set -e
+          sudo apt-get install -y -qq device-tree-compiler >/dev/null
+          xz -dk in/*.img.xz; IMG=$(ls in/*.img)
+          LOOP=$(sudo losetup -fP --show "$IMG"); sudo partprobe $LOOP || true; sleep 3; sudo udevadm settle
+          mkdir m1; sudo mount -o ro ${LOOP}p1 m1; ls m1; cat m1/config.txt
+          D=$(ls m1/*.dtb); echo "dtb: $D"
+          dtc -I dtb -O dts "$D" > out.dts 2>/dev/null
+          echo "--- model / compatible"; grep -nE "^\s*model|^\s*compatible = \"raspberrypi" out.dts | head
+          echo "--- fb node"; grep -n -B1 -A6 "bcm2708-fb" out.dts | head -30
+          echo "--- firmware / mailbox"; grep -n -A4 "raspberrypi,bcm2835-firmware\|mailbox@" out.dts | head -20
+          sudo umount m1; sudo losetup -d $LOOP

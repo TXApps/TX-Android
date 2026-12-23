@@ -49,7 +49,7 @@ jobs:
           $K bcm2709_defconfig
           (cd ksrc && scripts/kconfig/merge_config.sh -m -O . .config ../tx_android/device/txandroid/rpi3-common/kernel/tx_rpi3.fragment >/dev/null)
           $K olddefconfig
-          grep -E "SECURITY_SELINUX_BOOTPARAM_VALUE|ANDROID_BINDER_IPC=" ksrc/.config
+          grep -E "VMSPLIT|MMAP_RND|PAGE_OFFSET" ksrc/.config
           $K -j"$(nproc)" zImage bcm2709-rpi-2-b.dtb
           ls -l ksrc/arch/arm/boot/zImage ksrc/arch/arm/boot/dts/bcm2709-rpi-2-b.dtb
 

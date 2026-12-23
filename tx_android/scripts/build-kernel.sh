@@ -35,9 +35,10 @@ if grep -q '^#error New address family defined' "$CLASSMAP"; then echo "ERROR: c
 "${KMAKE[@]}" olddefconfig
 
 # merge_config silently drops symbols that do not exist on this branch; fail on the ones Android cannot live without.
-need_y="ANDROID_BINDER_IPC ASHMEM SYNC_FILE SECURITY_SELINUX SECURITY_SELINUX_BOOTPARAM_VALUE FB_BCM2708 CFG80211 BT_HCIUART"
+need_y="VMSPLIT_3G ANDROID_BINDER_IPC ASHMEM SYNC_FILE SECURITY_SELINUX SECURITY_SELINUX_BOOTPARAM_VALUE FB_BCM2708 CFG80211 BT_HCIUART"
 need_m="BRCMFMAC BRCMUTIL"
 bad=0
+grep -q "^CONFIG_ARCH_MMAP_RND_BITS=16" "$OUT/.config" && echo "  [ok]      CONFIG_ARCH_MMAP_RND_BITS=16" || { echo "  [MISSING] CONFIG_ARCH_MMAP_RND_BITS=16"; bad=1; }
 for s in $need_y; do grep -q "^CONFIG_${s}=[y1]" "$OUT/.config" && echo "  [ok]      CONFIG_${s}=y" || { echo "  [MISSING] CONFIG_${s}=y"; bad=1; }; done
 for s in $need_m; do grep -q "^CONFIG_${s}=m" "$OUT/.config" && echo "  [ok]      CONFIG_${s}=m" || { echo "  [MISSING] CONFIG_${s}=m"; bad=1; }; done
 grep -q "^CONFIG_ANDROID_BINDER_IPC_32BIT=y" "$OUT/.config" && { echo "  [WRONG]   CONFIG_ANDROID_BINDER_IPC_32BIT must be off for Android 8"; bad=1; }

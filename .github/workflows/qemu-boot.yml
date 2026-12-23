@@ -69,16 +69,66 @@ jobs:
           sudo umount m1; sudo losetup -d $LOOP
           ls -l kernel7.img ramdisk.img; cat cmdline.txt
 
+      - name: Debug ramdisk (logcat to kernel log)
+        run: |
+          set -e
+          mkdir rdd && cd rdd
+          (zcat ../ramdisk.img 2>/dev/null || xz -dc ../ramdisk.img 2>/dev/null || lz4 -dc ../ramdisk.img) | sudo cpio -idm 2>/dev/null
+          sudo tee -a init.rpi3.rc >/dev/null <<'RC'
+
+          on boot
+              start txlog
+
+          service txlog /system/bin/sh -c "/system/bin/logcat -b all -v threadtime > /dev/kmsg"
+              user root
+              group root log
+              disabled
+              oneshot
+              seclabel u:r:su:s0
+          RC
+          sudo sh -c 'find . | cpio -o -H newc 2>/dev/null | gzip -9 > ../ramdisk-dbg.img'
+          ls -l ../ramdisk-dbg.img ../ramdisk.img
+
       - name: Boot in QEMU
         continue-on-error: true
         run: |
           CMD=$(sed 's/initrd=[^ ]* //; s/console=serial0,115200/console=ttyAMA0,115200 earlycon=pl011,0x3f201000 loglevel=7 ignore_loglevel printk.devkmsg=on panic=0/' cmdline.txt)
           CMD="$CMD ${{ inputs.mem }}"
           echo "cmdline: $CMD"
-          timeout ${{ inputs.seconds }} qemu-system-arm -M raspi2b -m 1G -display none -monitor none \
-            -kernel ksrc/arch/arm/boot/zImage -initrd ramdisk.img -dtb ksrc/arch/arm/boot/dts/bcm2709-rpi-2-b.dtb \
-            -drive file="$IMG",if=sd,format=raw -append "$CMD" -d int,guest_errors -D qemu.log -serial file:serial.log || echo "qemu exit: $?"
+          sudo apt-get install -y -qq socat python3-pil >/dev/null
+          timeout ${{ inputs.seconds }} qemu-system-arm -M raspi2b -m 1G -display none -monitor unix:/tmp/mon,server,nowait \
+            -kernel ksrc/arch/arm/boot/zImage -initrd ramdisk-dbg.img -dtb ksrc/arch/arm/boot/dts/bcm2709-rpi-2-b.dtb \
+            -drive file="$IMG",if=sd,format=raw -append "$CMD" -d int,guest_errors -D qemu.log -serial file:serial.log &
+          QP=$!
+          T=${{ inputs.seconds }}
+          sleep $((T*60/100)); echo "screendump /tmp/s1.ppm" | socat - UNIX-CONNECT:/tmp/mon >/dev/null || true
+          sleep $((T*30/100)); echo "screendump /tmp/s2.ppm" | socat - UNIX-CONNECT:/tmp/mon >/dev/null || true
+          wait $QP || echo "qemu exit: $?"
           wc -l serial.log
+
+      - name: Screen (ASCII render of the emulated framebuffer)
+        if: always()
+        run: |
+          for f in /tmp/s1.ppm /tmp/s2.ppm; do
+            [ -f $f ] || { echo "no $f"; continue; }
+            echo "=============== $f"
+            python3 - "$f" <<'PY'
+          import sys
+          from PIL import Image
+          im=Image.open(sys.argv[1]).convert("RGB"); print(im.size)
+          px=im.getdata(); n=len(px); nz=sum(1 for p in px if p!=(0,0,0)); print("non-black pixels: %.1f%%"%(100.0*nz/n))
+          from collections import Counter
+          print("top colors:",Counter(im.resize((64,64)).getdata()).most_common(4))
+          g=im.convert("L").resize((100,30)); ch=" .:-=+*#%@"
+          for y in range(30): print("".join(ch[g.getpixel((x,y))*9//255] for x in range(100)))
+          PY
+          done
+
+      - name: Logcat lines that reached the kernel log (SurfaceFlinger, gralloc, hwc, bootanim, fb)
+        if: always()
+        run: |
+          grep -E "SurfaceFlinger|surfaceflinger|gralloc|hwcomposer|HWComposer|bootanim|BootAnimation|/dev/graphics|fb0|framebuffer|FramebufferNativeWindow|libEGL|EGL|OpenGLRenderer|SwiftShader|swiftshader|FATAL|backtrace|F DEBUG|Abort" serial.log | cut -c1-240 | awk '!s[substr($0,index($0,"]")+1)]++' | head -80
+          echo "--- /dev/graphics + fb in kernel log"; grep -nE "fb0|bcm2708_fb|Console: switching|framebuffer" serial.log | head -10 | cut -c1-200
 
       - name: QEMU exceptions near the crash
         if: always()

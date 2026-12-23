@@ -20,6 +20,8 @@ jobs:
   qemu:
     runs-on: ubuntu-22.04
     steps:
+      - uses: actions/checkout@v4
+
       - uses: actions/download-artifact@v4
         with:
           name: ${{ inputs.artifact }}
@@ -27,16 +29,28 @@ jobs:
           github-token: ${{ github.token }}
           path: in
 
-      - name: Tools + kernel dtb for the QEMU Pi 2 machine
+      - name: Tools + debug kernel (same config as the image, plus a reboot() tracer)
         run: |
           set -e
           sudo apt-get update -qq
-          sudo apt-get install -y -qq qemu-system-arm device-tree-compiler flex bison libssl-dev bc gcc-arm-linux-gnueabihf >/dev/null
+          sudo apt-get install -y -qq qemu-system-arm device-tree-compiler flex bison libssl-dev bc gcc-arm-linux-gnueabihf cpio file binutils-arm-linux-gnueabihf >/dev/null
           qemu-system-arm --version | head -1
           git clone -q --depth 1 -b rpi-4.14.y https://github.com/raspberrypi/linux ksrc
-          make -s -C ksrc ARCH=arm CROSS_COMPILE=arm-linux-gnueabihf- HOSTCFLAGS=-fcommon bcm2709_defconfig >/dev/null
-          make -s -C ksrc ARCH=arm CROSS_COMPILE=arm-linux-gnueabihf- HOSTCFLAGS=-fcommon bcm2709-rpi-2-b.dtb
-          ls -l ksrc/arch/arm/boot/dts/bcm2709-rpi-2-b.dtb
+          python3 - <<'PY'
+          p='ksrc/kernel/reboot.c'
+          s=open(p).read()
+          i=s.index('SYSCALL_DEFINE4(reboot')
+          j=s.index('{',i)+1
+          s=s[:j]+'\n\tprintk(KERN_ERR "TXDBG reboot() by %s pid=%d ppid=%d cmd=0x%x\\n", current->comm, current->pid, current->real_parent->pid, cmd);\n\tdump_stack();\n'+s[j:]
+          open(p,'w').write(s)
+          PY
+          K="make -s -C ksrc ARCH=arm CROSS_COMPILE=arm-linux-gnueabihf- HOSTCFLAGS=-fcommon"
+          $K bcm2709_defconfig
+          (cd ksrc && scripts/kconfig/merge_config.sh -m -O . .config ../tx_android/device/txandroid/rpi3-common/kernel/tx_rpi3.fragment >/dev/null)
+          $K olddefconfig
+          grep -E "SECURITY_SELINUX_BOOTPARAM_VALUE|ANDROID_BINDER_IPC=" ksrc/.config
+          $K -j"$(nproc)" zImage bcm2709-rpi-2-b.dtb
+          ls -l ksrc/arch/arm/boot/zImage ksrc/arch/arm/boot/dts/bcm2709-rpi-2-b.dtb
 
       - name: Unpack the image
         run: |
@@ -57,7 +71,7 @@ jobs:
           CMD=$(sed 's/initrd=[^ ]* //; s/console=serial0,115200/console=ttyAMA0,115200 earlycon=pl011,0x3f201000 loglevel=7 ignore_loglevel panic=0/' cmdline.txt)
           echo "cmdline: $CMD"
           timeout ${{ inputs.seconds }} qemu-system-arm -M raspi2b -m 1G -display none -monitor none \
-            -kernel kernel7.img -initrd ramdisk.img -dtb ksrc/arch/arm/boot/dts/bcm2709-rpi-2-b.dtb \
+            -kernel ksrc/arch/arm/boot/zImage -initrd ramdisk.img -dtb ksrc/arch/arm/boot/dts/bcm2709-rpi-2-b.dtb \
             -drive file="$IMG",if=sd,format=raw -append "$CMD" -d int,guest_errors -D qemu.log -serial file:serial.log || echo "qemu exit: $?"
           wc -l serial.log
 

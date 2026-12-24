@@ -1,0 +1,151 @@
+name: QEMU virtio-gpu test (KMS display stack)
+# QEMU's Raspberry Pi machine has no VC4/V3D. This test boots the SAME Android image on the generic
+# ARM "virt" machine with a virtio-gpu (a real DRM/KMS device: /dev/dri/card0), so the Android side
+# of the new display stack (minigbm gralloc + drm_hwcomposer + surfaceflinger + bootanimation) can
+# be exercised. It is NOT the Pi: kernel is multi_v7 + the Android fragment, disk is virtio-blk (vda).
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: "Run id of the build that made the image"
+        default: "51249888878"
+      artifact:
+        description: "Artifact name"
+        default: "TX-Android-8.1-Go-rpi3a_plus"
+      seconds:
+        description: "How long to let it run"
+        default: "420"
+permissions:
+  actions: read
+  contents: read
+jobs:
+  qemu:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: ${{ inputs.artifact }}
+          run-id: ${{ inputs.run_id }}
+          github-token: ${{ github.token }}
+          path: in
+
+      - name: Tools + virt kernel (multi_v7 + Android fragment + virtio-gpu)
+        run: |
+          set -e
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq qemu-system-arm flex bison libssl-dev bc gcc-9 gcc-9-arm-linux-gnueabihf gcc-arm-linux-gnueabihf cpio file socat python3-pil >/dev/null
+          qemu-system-arm --version | head -1
+          git clone -q --depth 1 -b rpi-4.14.y https://github.com/raspberrypi/linux ksrc
+          sed -i 's|^#error New address family defined, please update secclass_map\.|/* guard disabled */|' ksrc/security/selinux/include/classmap.h
+          cat > virt.fragment <<'EOF'
+          # not LPAE: the Android fragment wants the 3G/1G split and mmap_rnd_bits=16
+          # CONFIG_ARM_LPAE is not set
+          # CONFIG_KVM is not set
+          # CONFIG_XEN is not set
+          CONFIG_VIRTIO=y
+          CONFIG_VIRTIO_MMIO=y
+          CONFIG_VIRTIO_BLK=y
+          CONFIG_BLK_DEV=y
+          CONFIG_DRM=y
+          CONFIG_DRM_VIRTIO_GPU=y
+          CONFIG_DRM_FBDEV_EMULATION=n
+          CONFIG_SERIAL_AMBA_PL011=y
+          CONFIG_SERIAL_AMBA_PL011_CONSOLE=y
+          CONFIG_CMA=y
+          CONFIG_DMA_CMA=y
+          EOF
+          sed -i 's/^          //' virt.fragment
+          K="make -s -C ksrc ARCH=arm CROSS_COMPILE=arm-linux-gnueabihf- CC=arm-linux-gnueabihf-gcc-9 HOSTCC=gcc-9 HOSTCFLAGS=-fcommon"
+          $K multi_v7_defconfig
+          (cd ksrc && scripts/kconfig/merge_config.sh -m -O . .config ../tx_android/device/txandroid/rpi3-common/kernel/tx_rpi3.fragment ../virt.fragment >/dev/null)
+          $K olddefconfig
+          grep -E "ARM_LPAE|VMSPLIT|MMAP_RND|VIRTIO_BLK|VIRTIO_MMIO|DRM_VIRTIO|SELINUX_BOOTPARAM|BINDER|ARCH_VIRT=" ksrc/.config
+          $K -j"$(nproc)" zImage
+          ls -l ksrc/arch/arm/boot/zImage
+
+      - name: What can minigbm (iot branch) drive?
+        run: |
+          git clone -q --depth 1 -b oreo-mr1-1.2-iot-release https://android.googlesource.com/platform/external/minigbm mg || true
+          ls mg 2>/dev/null | head -50
+          echo "--- driver name matching"; grep -n "drm_version\|name, \"\|strcmp\|DRIVER\|virtio\|dumb\|vgem" mg/drv.c mg/gbm_helpers.c mg/*.c 2>/dev/null | head -40
+
+      - name: Unpack the image, build debug ramdisk (vda fstab + logcat to kernel log)
+        run: |
+          set -e
+          xz -dk in/*.img.xz
+          IMG=$(ls in/*.img); echo "IMG=$IMG" >> $GITHUB_ENV
+          LOOP=$(sudo losetup -fP --show "$IMG"); sudo partprobe $LOOP || true; sleep 3; sudo udevadm settle; mkdir m1; sudo mount -o ro ${LOOP}p1 m1
+          cp m1/ramdisk.img m1/cmdline.txt .
+          ls m1 m1/overlays 2>/dev/null | head -30
+          sudo umount m1; sudo losetup -d $LOOP
+          mkdir rdd && cd rdd
+          (zcat ../ramdisk.img 2>/dev/null || xz -dc ../ramdisk.img 2>/dev/null || lz4 -dc ../ramdisk.img) | sudo cpio -idm 2>/dev/null
+          sudo sed -i 's#/dev/block/mmcblk0p#/dev/block/vda#' fstab.rpi3
+          grep -n "vda" fstab.rpi3
+          sudo tee -a init.rpi3.rc >/dev/null <<'RC'
+
+          on boot
+              start txlog
+
+          service txlog /system/bin/sh -c "/system/bin/logcat -b all -v threadtime > /dev/kmsg"
+              user root
+              group root log
+              disabled
+              oneshot
+              seclabel u:r:su:s0
+          RC
+          echo "--- ueventd (dri rule present?)"; grep -n "dri" ueventd.rpi3.rc || echo "no dri rule"
+          sudo sh -c 'find . | cpio -o -H newc 2>/dev/null | gzip -9 > ../ramdisk-dbg.img'
+          ls -l ../ramdisk-dbg.img
+
+      - name: Boot in QEMU (virt, virtio-blk, virtio-gpu)
+        continue-on-error: true
+        run: |
+          CMD="console=ttyAMA0,115200 earlycon=pl011,0x9000000 loglevel=7 ignore_loglevel printk.devkmsg=on panic=0 root=/dev/ram0 rootwait androidboot.hardware=rpi3 androidboot.selinux=permissive"
+          timeout ${{ inputs.seconds }} qemu-system-arm -M virt,highmem=off -cpu cortex-a15 -smp 2 -m 1G \
+            -display none -monitor unix:/tmp/mon,server,nowait \
+            -kernel ksrc/arch/arm/boot/zImage -initrd ramdisk-dbg.img -append "$CMD" \
+            -drive file="$IMG",if=none,id=d0,format=raw -device virtio-blk-device,drive=d0 \
+            -device virtio-gpu-device \
+            -serial file:serial.log &
+          QP=$!
+          T=${{ inputs.seconds }}
+          sleep $((T*60/100)); echo "screendump /tmp/s1.ppm" | socat - UNIX-CONNECT:/tmp/mon >/dev/null || true
+          sleep $((T*30/100)); echo "screendump /tmp/s2.ppm" | socat - UNIX-CONNECT:/tmp/mon >/dev/null || true
+          wait $QP || echo "qemu exit: $?"
+          wc -l serial.log
+
+      - name: Screen (ASCII render of the virtio-gpu scanout)
+        if: always()
+        run: |
+          for f in /tmp/s1.ppm /tmp/s2.ppm; do
+            [ -f $f ] || { echo "no $f"; continue; }
+            echo "=============== $f"
+            python3 - "$f" <<'PY'
+          import sys
+          from PIL import Image
+          im=Image.open(sys.argv[1]).convert("RGB"); print(im.size)
+          px=im.getdata(); n=len(px); nz=sum(1 for p in px if p!=(0,0,0)); print("non-black pixels: %.1f%%"%(100.0*nz/n))
+          from collections import Counter
+          print("top colors:",Counter(im.resize((64,64)).getdata()).most_common(4))
+          g=im.convert("L").resize((100,30)); ch=" .:-=+*#%@"
+          for y in range(30): print("".join(ch[g.getpixel((x,y))*9//255] for x in range(100)))
+          PY
+          done
+
+      - name: Display stack in the logs
+        if: always()
+        run: |
+          echo "--- kernel: virtio / drm / vda"; grep -nE "virtio|\[drm\]|vda|drm:" serial.log | head -20 | cut -c1-200
+          echo "--- logcat: gralloc / hwc / sf / bootanim"
+          grep -E "SurfaceFlinger|surfaceflinger|gralloc|minigbm|drm_hwc|hwcomposer|HwcHal|drmhwc|bootanim|BootAnimation|EGL|swiftshader|FATAL|backtrace|F DEBUG|Abort|drm" serial.log | cut -c1-240 | awk '!s[substr($0,index($0,"]")+1)]++' | head -100
+          echo "--- /system mounted?"; grep -nE "init: .*mount|Mounted|EXT4-fs" serial.log | head -10 | cut -c1-200
+          echo "--- last 40 lines"; tail -40 serial.log | cut -c1-220
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: qemu-virtio-serial-log
+          path: serial.log

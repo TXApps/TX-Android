@@ -37,9 +37,10 @@ int main() {
 
     std::ofstream lcdBacklight(kLcdBacklightPath);
     if (!lcdBacklight) {
-        LOG(ERROR) << "Failed to open " << kLcdBacklightPath << ", error=" << errno
-                   << " (" << strerror(errno) << ")";
-        return -errno;
+        // HDMI monitors have no backlight node: keep serving the HAL (writes go to a closed
+        // stream and are ignored) instead of exiting, or init restarts this service forever.
+        LOG(WARNING) << "No " << kLcdBacklightPath << " (error=" << errno
+                     << " (" << strerror(errno) << ")), brightness changes are ignored";
     }
 
     android::sp<ILight> service = new Light(

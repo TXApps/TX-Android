@@ -84,7 +84,23 @@ jobs:
           LOOP=$(sudo losetup -fP --show "$IMG"); sudo partprobe $LOOP || true; sleep 3; sudo udevadm settle; mkdir m1; sudo mount -o ro ${LOOP}p1 m1
           cp m1/ramdisk.img m1/cmdline.txt .
           ls m1 m1/overlays 2>/dev/null | head -30
-          sudo umount m1; sudo losetup -d $LOOP
+          sudo umount m1
+          # Fix under test: allocator + composer must be hwbinder (not passthrough), otherwise SurfaceFlinger loads a
+          # second HWC in-process next to the composer service and only one of them can be DRM master.
+          mkdir m3; sudo mount ${LOOP}p3 m3
+          grep -n -B1 -A1 "<transport" m3/manifest.xml | grep -A2 "graphics" | head -20 || true
+          sudo python3 - <<'PY'
+          import re
+          p="m3/manifest.xml"; s=open(p).read()
+          def fix(m):
+              b=m.group(0)
+              if "android.hardware.graphics.allocator" in b or "android.hardware.graphics.composer" in b:
+                  b=re.sub(r"<transport[^>]*>passthrough</transport>","<transport>hwbinder</transport>",b)
+              return b
+          s=re.sub(r"<hal .*?</hal>",fix,s,flags=re.S); open(p,"w").write(s)
+          PY
+          grep -n -A2 "graphics" m3/manifest.xml | grep -E "name|transport"
+          sudo umount m3; sudo losetup -d $LOOP
           mkdir rdd && cd rdd
           (zcat ../ramdisk.img 2>/dev/null || xz -dc ../ramdisk.img 2>/dev/null || lz4 -dc ../ramdisk.img) | sudo cpio -idm 2>/dev/null
           sudo sed -i 's#/dev/block/mmcblk0p#/dev/block/vda#' fstab.rpi3

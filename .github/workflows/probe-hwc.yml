@@ -1,4 +1,4 @@
-name: Probe drm_gralloc sources
+name: Probe drm_hwcomposer generic importer
 on: workflow_dispatch
 jobs:
   p:
@@ -6,6 +6,7 @@ jobs:
     steps:
       - run: |
           set +e
-          git clone -q --depth 1 -b oreo-mr1-1.2-iot-release https://android.googlesource.com/platform/external/drm_gralloc g
-          cd g; git log -1 --format='%h %ad %s'; ls; echo ---; grep -rln "gralloc_handle_t" . | head; echo ---; grep -rn "gralloc_handle" Android.mk | head
-          echo "--- header with gralloc_handle_t"; grep -n "gralloc_handle_t\|gralloc_handle(" *.h | head
+          git clone -q --depth 1 -b oreo-mr1-1.2-iot-release https://android.googlesource.com/platform/external/drm_hwcomposer hwc
+          cd hwc; sed -n 80,175p platformdrmgeneric.cpp
+          echo "=== other users of gralloc handle fields"; grep -n "gr_handle\|GRALLOC" *.cpp *.h | head -20
+          echo "=== minigbm iot branch: does it ship gralloc_handle?"; cd ..; git clone -q --depth 1 -b oreo-mr1-1.2-iot-release https://android.googlesource.com/platform/external/minigbm mg; find mg -name "*handle*"; 

@@ -38,11 +38,11 @@ jobs:
           sudo apt-get install -y -qq qemu-system-arm flex bison libssl-dev bc gcc-9 gcc-9-arm-linux-gnueabihf gcc-arm-linux-gnueabihf cpio file socat python3-pil >/dev/null
           qemu-system-arm --version | head -1
           git clone -q --depth 1 -b rpi-4.14.y https://github.com/raspberrypi/linux ksrc
-          # minigbm picks the RENDER node; virtio-gpu (no virgl) can only create dumb buffers on the card node
-          # (EACCES on a render node). A Pi's vc4 allocates through its own BO ioctls, so this is QEMU-only.
-          grep -n "DRIVER_RENDER" ksrc/drivers/gpu/drm/virtio/virtgpu_drv.c || true
-          sed -i 's/ | DRIVER_RENDER//; s/DRIVER_RENDER | //; s/DRIVER_RENDER//' ksrc/drivers/gpu/drm/virtio/virtgpu_drv.c
-          grep -n "driver_features\|DRIVER_" ksrc/drivers/gpu/drm/virtio/virtgpu_drv.c | head
+          # minigbm (cros_gralloc) only opens /dev/dri/renderD*. virtio-gpu without virgl can only make DUMB buffers,
+          # and the kernel refuses dumb ioctls on a render node (EACCES). A Pi's vc4 allocates through its own BO ioctls
+          # (DRM_RENDER_ALLOW), so this QEMU-only patch just lets the dumb ioctls through on the render node.
+          sed -i '/DRM_IOCTL_MODE_\(CREATE\|MAP\|DESTROY\)_DUMB/ s/DRM_CONTROL_ALLOW|DRM_UNLOCKED/DRM_CONTROL_ALLOW|DRM_UNLOCKED|DRM_RENDER_ALLOW/' ksrc/drivers/gpu/drm/drm_ioctl.c
+          grep -n "_DUMB" ksrc/drivers/gpu/drm/drm_ioctl.c
           sed -i 's|^#error New address family defined, please update secclass_map\.|/* guard disabled */|' ksrc/security/selinux/include/classmap.h
           cat > virt.fragment <<'EOF'
           # not LPAE: the Android fragment wants the 3G/1G split and mmap_rnd_bits=16

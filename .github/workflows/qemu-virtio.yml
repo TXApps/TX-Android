@@ -108,7 +108,7 @@ jobs:
             -display none -monitor unix:/tmp/mon,server,nowait \
             -kernel ksrc/arch/arm/boot/zImage -initrd ramdisk-dbg.img -append "$CMD" \
             -drive file="$IMG",if=none,id=d0,format=raw -device virtio-blk-device,drive=d0 \
-            -device virtio-gpu-device \
+            -device virtio-gpu-pci \
             -serial file:serial.log &
           QP=$!
           T=${{ inputs.seconds }}
@@ -138,7 +138,7 @@ jobs:
       - name: Display stack in the logs
         if: always()
         run: |
-          echo "--- kernel: virtio / drm / vda"; grep -nE "virtio|\[drm\]|vda|drm:" serial.log | head -20 | cut -c1-200
+          echo "--- kernel: virtio / drm / vda"; grep -nE "virtio|drm|DRM|gpu|fb0|Console:" serial.log | grep -vE "init:|avc:|audit" | head -40 | cut -c1-200
           echo "--- logcat: gralloc / hwc / sf / bootanim"
           grep -E "SurfaceFlinger|surfaceflinger|gralloc|minigbm|drm_hwc|hwcomposer|HwcHal|drmhwc|bootanim|BootAnimation|EGL|swiftshader|FATAL|backtrace|F DEBUG|Abort|drm" serial.log | cut -c1-240 | awk '!s[substr($0,index($0,"]")+1)]++' | head -100
           echo "--- /system mounted?"; grep -nE "init: .*mount|Mounted|EXT4-fs" serial.log | head -10 | cut -c1-200

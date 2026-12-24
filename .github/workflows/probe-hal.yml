@@ -1,0 +1,35 @@
+name: Probe composer HAL in image
+on:
+  workflow_dispatch:
+    inputs:
+      run_id: { default: "51249888878" }
+      artifact: { default: "TX-Android-8.1-Go-rpi3a_plus" }
+permissions:
+  actions: read
+  contents: read
+jobs:
+  p:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: ${{ inputs.artifact }}
+          run-id: ${{ inputs.run_id }}
+          github-token: ${{ github.token }}
+          path: in
+      - run: |
+          set +e
+          sudo apt-get install -y -qq binutils-arm-linux-gnueabihf file >/dev/null
+          xz -dk in/*.img.xz; IMG=$(ls in/*.img)
+          LOOP=$(sudo losetup -fP --show "$IMG"); sudo partprobe $LOOP; sleep 3; sudo udevadm settle
+          mkdir m2 m3; sudo mount -o ro ${LOOP}p2 m2; sudo mount -o ro ${LOOP}p3 m3
+          H=m3/lib/hw; ls -l $H
+          I=$H/android.hardware.graphics.composer@2.1-impl.so
+          echo "--- strings in composer impl"; strings -a $I | grep -iE "hwc|composer|adapter|version|abort|fail|open" | head -40
+          echo "--- disasm around HwcHal ctor (thumb)"
+          arm-linux-gnueabihf-objdump -d -M force-thumb --start-address=0xf7a0 --stop-address=0xf800 $I | tail -40
+          echo "--- hwcomposer.default.so"; ls -l $H/hwcomposer* ; strings -a $H/hwcomposer.default.so | grep -iE "version|hwc|fb|graphics|open|/dev" | head -30
+          echo "--- gralloc.default"; strings -a $H/gralloc.default.so | grep -iE "/dev|fb|graphics|open|fail" | head -20
+          echo "--- graphics-related init rc"; grep -rn "composer\|graphics\|gralloc" m3/etc/init m2/etc/init 2>/dev/null | head -20
+          echo "--- build.prop graphics"; grep -nE "ro.hardware|egl|sf\.|hwc|debug.sf|ro.config.low" m2/build.prop m3/build.prop 2>/dev/null | head -30
+          sudo umount m2 m3; sudo losetup -d $LOOP

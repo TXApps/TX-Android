@@ -23,13 +23,8 @@ jobs:
           xz -dk in/*.img.xz; IMG=$(ls in/*.img)
           LOOP=$(sudo losetup -fP --show "$IMG"); sudo partprobe $LOOP; sleep 3; sudo udevadm settle
           mkdir m2 m3; sudo mount -o ro ${LOOP}p2 m2; sudo mount -o ro ${LOOP}p3 m3
-          H=m3/lib/hw; ls -l $H
-          I=$H/android.hardware.graphics.composer@2.1-impl.so
-          echo "--- strings in composer impl"; strings -a $I | grep -iE "hwc|composer|adapter|version|abort|fail|open" | head -40
-          echo "--- disasm around HwcHal ctor (thumb)"
-          arm-linux-gnueabihf-objdump -d -M force-thumb --start-address=0xf7a0 --stop-address=0xf800 $I | tail -40
-          echo "--- hwcomposer.default.so"; ls -l $H/hwcomposer* ; strings -a $H/hwcomposer.default.so | grep -iE "version|hwc|fb|graphics|open|/dev" | head -30
-          echo "--- gralloc.default"; strings -a $H/gralloc.default.so | grep -iE "/dev|fb|graphics|open|fail" | head -20
-          echo "--- graphics-related init rc"; grep -rn "composer\|graphics\|gralloc" m3/etc/init m2/etc/init 2>/dev/null | head -20
-          echo "--- build.prop graphics"; grep -nE "ro.hardware|egl|sf\.|hwc|debug.sf|ro.config.low" m2/build.prop m3/build.prop 2>/dev/null | head -30
+          H=m3/lib/hw; I=$H/android.hardware.graphics.composer@2.1-impl.so
+          echo "--- human-readable strings in composer impl"; strings -a $I | grep -E "^[A-Za-z].* .*" | grep -vE "^_Z|^\.|GCC|gnu" | head -40
+          echo "--- sample hwcomposer version bytes / strings"; strings -a $H/hwcomposer.default.so | head -40
+          arm-linux-gnueabihf-objdump -s -j .data -j .data.rel.ro $H/hwcomposer.default.so | head -20
           sudo umount m2 m3; sudo losetup -d $LOOP

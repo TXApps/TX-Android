@@ -83,7 +83,7 @@ jobs:
           mkdir rdd && cd rdd
           (zcat ../ramdisk.img 2>/dev/null || xz -dc ../ramdisk.img 2>/dev/null || lz4 -dc ../ramdisk.img) | sudo cpio -idm 2>/dev/null
           sudo sed -i 's#/dev/block/mmcblk0p#/dev/block/vda#' fstab.rpi3
-          grep -n "vda" fstab.rpi3
+          sudo grep -n "vda" fstab.rpi3
           sudo tee -a init.rpi3.rc >/dev/null <<'RC'
 
           on boot
@@ -96,7 +96,7 @@ jobs:
               oneshot
               seclabel u:r:su:s0
           RC
-          echo "--- ueventd (dri rule present?)"; grep -n "dri" ueventd.rpi3.rc || echo "no dri rule"
+          echo "--- ueventd (dri rule present?)"; sudo grep -n "dri" ueventd.rpi3.rc || echo "no dri rule"
           sudo sh -c 'find . | cpio -o -H newc 2>/dev/null | gzip -9 > ../ramdisk-dbg.img'
           ls -l ../ramdisk-dbg.img
 

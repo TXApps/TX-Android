@@ -138,7 +138,6 @@ jobs:
             <remove-project name="platform/external/drm_hwcomposer" />
             <project path="external/drm_hwcomposer" name="platform/external/drm_hwcomposer" remote="aosp" revision="oreo-mr1-1.2-iot-release" />
             <project path="external/minigbm" name="platform/external/minigbm" remote="aosp" revision="oreo-mr1-1.2-iot-release" />
-            <project path="external/drm_gralloc" name="platform/external/drm_gralloc" remote="aosp" revision="oreo-mr1-1.2-iot-release" />
           </manifest>
           XML
           repo sync -c -j8 --no-tags --no-clone-bundle --force-sync --optimized-fetch --retry-fetches=5
@@ -157,7 +156,7 @@ jobs:
             if [ -e "$p" ]; then echo "ok      $p"; else echo "MISSING $p"; missing=1; fi
           done
           for p in external/minigbm/Android.mk external/drm_hwcomposer/platformminigbm.cpp \
-                   external/mesa3d/src/gallium/drivers/vc4/Android.mk external/libdrm external/drm_gralloc/gralloc_handle.h; do
+                   external/mesa3d/src/gallium/drivers/vc4/Android.mk external/libdrm; do
             if [ -e "$p" ]; then echo "ok      $p"; else echo "MISSING $p"; missing=1; fi
           done
           [ -e build/target/product/go_defaults_512.mk ] && echo "info    go_defaults_512.mk present (used by 512 MB devices)" \

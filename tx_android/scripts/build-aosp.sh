@@ -32,4 +32,47 @@ lunch "${PRODUCT}-${VARIANT}"
 # system + vendor partitions and the ramdisk that the Pi firmware boots next to the kernel
 # WITH_DEXPREOPT=false: the host dex2oatd cannot load the boot image it just built inside the container
 # ("ANDROID_DATA not set and /data does not exist"). Without preopt the device compiles on first boot.
+{  # Display stack: minigbm gralloc + drm_hwcomposer (HWC2); software GLES stays SwiftShader
+  # drm_hwcomposer compiles its generic importer for every backend and includes <gralloc_handle.h>, a header no 8.1 repo ships.
+  # With BUFFER_IMPORTER=minigbm the importer is never used, so a minimal header is enough to compile.
+  HWCMK=external/drm_hwcomposer/Android.mk
+  mkdir -p external/drm_hwcomposer/tx_include
+  cat > external/drm_hwcomposer/tx_include/gralloc_handle.h <<'HDR'
+#ifndef TX_GRALLOC_HANDLE_H
+#define TX_GRALLOC_HANDLE_H
+#include <cutils/native_handle.h>
+#include <hardware/gralloc.h>
+struct gralloc_handle_t {
+  native_handle_t base;
+  int prime_fd;
+  int width;
+  int height;
+  int format;
+  int usage;
+  int stride;
+};
+static inline gralloc_handle_t *gralloc_handle(buffer_handle_t h) {
+  return (gralloc_handle_t *)h;
+}
+#endif
+HDR
+  if ! grep -q TX_GRALLOCINC "$HWCMK"; then
+    awk '!d && /^LOCAL_MODULE *:= *hwcomposer\.drm/ {print "LOCAL_C_INCLUDES += $(LOCAL_PATH)/tx_include # TX_GRALLOCINC"; d=1} {print}' "$HWCMK" > "$HWCMK.tx" && mv "$HWCMK.tx" "$HWCMK"
+  fi
+  grep -n TX_GRALLOCINC "$HWCMK" || { echo "ERROR: gralloc include not added"; exit 1; }
+  # The 8.1 libdrm headers predate the plane rotation defines that this drm_hwcomposer uses (values from the kernel UAPI).
+  HWC=external/drm_hwcomposer/drmdisplaycompositor.cpp
+  if ! grep -q TX_ROTATE "$HWC"; then
+    awk '!d && /^#include/ {print "// TX_ROTATE\n#ifndef DRM_MODE_ROTATE_0\n#define DRM_MODE_ROTATE_0 (1<<0)\n#define DRM_MODE_ROTATE_90 (1<<1)\n#define DRM_MODE_ROTATE_180 (1<<2)\n#define DRM_MODE_ROTATE_270 (1<<3)\n#endif\n#ifndef DRM_MODE_REFLECT_X\n#define DRM_MODE_REFLECT_X (1<<4)\n#define DRM_MODE_REFLECT_Y (1<<5)\n#endif"; d=1} {print}' "$HWC" > "$HWC.tx" && mv "$HWC.tx" "$HWC"
+  fi
+  grep -n -A12 TX_ROTATE "$HWC" | head -14
+  if [ -n "${TX_CHECK_ONLY:-}" ]; then
+    set +e
+    NINJA_ARGS="-k 0" make -k -j"${JOBS:-4}" WITH_DEXPREOPT=false NINJA_ARGS="-k 0" gralloc.minigbm hwcomposer.drm 2>&1 | tee /tmp/check.log
+    RC=${PIPESTATUS[0]}; echo "================ CHECK SUMMARY (exit $RC) ================"
+    grep -E "error:|fatal error|undefined reference|No rule to make|FAILED:" /tmp/check.log | sort | uniq -c | sort -rn | head -60
+    exit $RC
+  fi
+  make -j"${JOBS:-4}" WITH_DEXPREOPT=false gralloc.minigbm hwcomposer.drm
+}
 make -j"${JOBS:-4}" WITH_DEXPREOPT=false systemimage vendorimage ramdisk

@@ -1,4 +1,4 @@
-# Normal build (software GLES, SwiftShader). Project folder: tx_android/ . The VC4 variant is build-vc4.yml + tx_android_vc4/.
+# Normal build (software GLES via SwiftShader, display through DRM/KMS + drm_hwcomposer like the Lineage 15.1 Pi ports). Project folder: tx_android/ . The VC4 variant is build-vc4.yml + tx_android_vc4/.
 name: Build TX Android (8.1 Go)
 
 on:
@@ -22,6 +22,10 @@ on:
         description: "raspberrypi/linux branch"
         type: string
         default: rpi-4.14.y
+      check_only:
+        description: "Only compile the display modules (minigbm, drm_hwcomposer), keep going after errors and list them all. No image."
+        type: boolean
+        default: false
       publish_release:
         description: "Publish a GitHub Release with the images"
         type: boolean
@@ -112,9 +116,11 @@ jobs:
           restore-keys: ccache-${{ matrix.device }}-
 
       - name: Build kernel
+        if: ${{ !inputs.check_only }}
         run: tx_android/scripts/build-kernel.sh "$GITHUB_WORKSPACE/work"
 
       - name: Fetch firmware
+        if: ${{ !inputs.check_only }}
         run: tx_android/scripts/fetch-firmware.sh "$GITHUB_WORKSPACE/work" "$DEVICE"
 
       - name: Free the kernel sources (only the built output is needed later)
@@ -125,6 +131,15 @@ jobs:
           mkdir -p aosp ccache
           cd aosp
           repo init -u https://android.googlesource.com/platform/manifest -b "$AOSP_BRANCH" --depth=1 --no-tags
+          # Android 8.1 (Android Things) branches that pair minigbm with drm_hwcomposer and know the vc4 backend
+          mkdir -p .repo/local_manifests
+          cat > .repo/local_manifests/tx_vc4.xml <<'XML'
+          <manifest>
+            <remove-project name="platform/external/drm_hwcomposer" />
+            <project path="external/drm_hwcomposer" name="platform/external/drm_hwcomposer" remote="aosp" revision="oreo-mr1-1.2-iot-release" />
+            <project path="external/minigbm" name="platform/external/minigbm" remote="aosp" revision="oreo-mr1-1.2-iot-release" />
+          </manifest>
+          XML
           repo sync -c -j8 --no-tags --no-clone-bundle --force-sync --optimized-fetch --retry-fetches=5
           # The build never reads git history. Dropping .repo frees ~10 GB; the first full build filled the
           # 101 GB volume at 98 % (source + ccache + out/).
@@ -136,13 +151,16 @@ jobs:
         working-directory: aosp
         run: |
           missing=0
-          for p in external/swiftshader hardware/libhardware/modules/gralloc hardware/libhardware/modules/hwcomposer \
+          for p in external/swiftshader \
                    hardware/broadcom/wlan external/tinyalsa hardware/interfaces/graphics/composer/2.1 \
                    build/target/product/go_defaults.mk; do
             if [ -e "$p" ]; then echo "ok      $p"; else echo "MISSING $p"; missing=1; fi
           done
           [ -e build/target/product/go_defaults_512.mk ] && echo "info    go_defaults_512.mk present (used by 512 MB devices)" \
                                                           || echo "info    go_defaults_512.mk absent, 512 MB devices use go_defaults.mk + low_ram"
+          for p in external/minigbm/Android.mk external/drm_hwcomposer/platformminigbm.cpp external/libdrm; do
+            if [ -e "$p" ]; then echo "ok      $p"; else echo "MISSING $p"; missing=1; fi
+          done
           [ "$missing" = 0 ] || { echo "::error::The synced AOSP branch lacks modules this port relies on (see MISSING above). Try another 8.1 tag."; exit 1; }
 
       - name: Add TX Android device + vendor trees
@@ -173,12 +191,14 @@ jobs:
             -v "$GITHUB_WORKSPACE/aosp:/aosp" \
             -v "$GITHUB_WORKSPACE/ccache:/ccache" \
             -v "$GITHUB_WORKSPACE/tx_android/scripts:/scripts:ro" \
+            -e TX_CHECK_ONLY="${{ inputs.check_only && '1' || '' }}" \
             -e JOBS=$(( $(nproc) - 1 )) \
             txandroid-builder \
             nice -n 10 timeout "${REMAIN}s" /scripts/build-aosp.sh "tx_${DEVICE}" "$VARIANT" \
             || { rc=$?; [ "$rc" = 124 ] && echo "::warning::Time budget reached. The ccache is saved; run the workflow again to continue."; exit $rc; }
 
       - name: Assemble SD card image
+        if: ${{ !inputs.check_only }}
         run: |
           tx_android/scripts/mkimg.sh "$DEVICE" \
             "aosp/out/target/product/$DEVICE" \
@@ -187,13 +207,14 @@ jobs:
             "$GITHUB_WORKSPACE/dist"
 
       - uses: actions/upload-artifact@v4
+        if: ${{ !inputs.check_only }}
         with:
           name: TX-Android-8.1-Go-${{ matrix.device }}
           path: dist/*.img.xz
           compression-level: 0
 
       - name: Publish release
-        if: ${{ inputs.publish_release }}
+        if: ${{ inputs.publish_release && !inputs.check_only }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: |

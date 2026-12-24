@@ -36,11 +36,13 @@ BOARD_CUSTOM_BT_CONFIG := $(TX_COMMON_PATH)/bluetooth/vnd_rpi3.txt
 BOARD_HAVE_BLUETOOTH := true
 BOARD_HAVE_BLUETOOTH_BCM := true
 
-# Graphics: software GLES (SwiftShader) + framebuffer gralloc + the AOSP sample HWC1 module
-# (gralloc.default / hwcomposer.default from hardware/libhardware). The HIDL allocator/mapper/
-# composer 2.x passthrough implementations wrap them. No GPU acceleration.
-# NOTE: the HWC must be 1.x here, so TARGET_USES_HWC2 is false.
-TARGET_USES_HWC2 := false
+# Graphics: software GLES (SwiftShader). Display path as in the Lineage 15.1 / Android Things 1.0 ports for the Pi:
+# DRM/KMS (vc4-kms-v3d overlay) + minigbm gralloc + drm_hwcomposer (HWC2). The AOSP sample HWC1 module does not work on 8.1.
+BOARD_GPU_DRIVERS := vc4
+BOARD_USES_MINIGBM := true
+BOARD_USES_DRM_HWCOMPOSER := true
+BOARD_DRM_HWCOMPOSER_BUFFER_IMPORTER := minigbm
+TARGET_USES_HWC2 := true
 USE_OPENGL_RENDERER := true
 NUM_FRAMEBUFFER_SURFACE_BUFFERS := 2
 

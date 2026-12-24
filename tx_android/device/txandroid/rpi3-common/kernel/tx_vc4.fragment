@@ -1,0 +1,9 @@
+# Extra kernel options for the VC4 GPU build (GPU=vc4). Merged on top of tx_rpi3.fragment.
+CONFIG_DRM=y
+CONFIG_DRM_VC4=y
+CONFIG_DRM_FBDEV_EMULATION=n
+CONFIG_CMA=y
+CONFIG_DMA_CMA=y
+# DRM_VC4 "depends on SND && SND_SOC": with those at =m (defconfig) it can only be =m
+CONFIG_SND=y
+CONFIG_SND_SOC=y

@@ -73,10 +73,8 @@ PRODUCT_PACKAGES += \
     android.hardware.gnss@1.0-impl \
     gps.rpi3
 
-# Graphics (software rendering, see BoardConfigCommon.mk)
+# Graphics: SwiftShader (software GLES) for rendering, minigbm gralloc + drm_hwcomposer (HWC2) for the display via the kernel's DRM/KMS (vc4)
 PRODUCT_PACKAGES += \
-    gralloc.default \
-    hwcomposer.default \
     android.hardware.graphics.allocator@2.0-impl \
     android.hardware.graphics.allocator@2.0-service \
     android.hardware.graphics.composer@2.1-impl \
@@ -88,7 +86,12 @@ PRODUCT_PACKAGES += \
     libGLESv1_CM_swiftshader \
     libGLESv2_swiftshader \
     libyuv \
-    memtrack.rpi3
+    memtrack.rpi3 \
+    gralloc.minigbm \
+    hwcomposer.drm
+PRODUCT_PROPERTY_OVERRIDES += \
+    ro.hardware.gralloc=minigbm \
+    ro.hardware.hwcomposer=drm
 
 # I2C tools
 PRODUCT_PACKAGES += \

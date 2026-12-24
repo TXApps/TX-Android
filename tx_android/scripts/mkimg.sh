@@ -12,6 +12,7 @@ DEST="$(realpath -m "${5:?destination dir}")"
 
 # shellcheck disable=SC1090
 source "$ROOT/device/txandroid/$DEV/device.conf"
+CMA="${CMA:-128}"
 IMG="$DEST/TX-Android-8.1-Go-${DEV}.img"
 mkdir -p "$DEST"
 
@@ -63,6 +64,15 @@ sudo cp "$KOUT/arch/arm/boot/zImage" "$B/kernel7.img"
 sudo cp "$KOUT/arch/arm/boot/dts/$DTB" "$B/"
 sudo cp "$PRODUCT_OUT/ramdisk.img" "$B/ramdisk.img"
 
+  DISPLAY_CFG="# Display + GPU: VC4 KMS (Mesa vc4, minigbm gralloc, drm_hwcomposer); CMA pool ${CMA} MB
+hdmi_force_hotplug=1
+hdmi_drive=2
+disable_overscan=1
+dtoverlay=vc4-kms-v3d,cma-${CMA}"
+sudo mkdir -p "$B/overlays"
+sudo cp "$KOUT/arch/arm/boot/dts/overlays/vc4-kms-v3d.dtbo" "$B/overlays/"
+VIDEO=" video=HDMI-A-1:1280x720@60"
+
 sudo tee "$B/config.txt" >/dev/null <<EOF
 # TX Android 8.1 Go - ${DEVICE_NAME}
 kernel=kernel7.img
@@ -70,15 +80,7 @@ device_tree=${DTB}
 initramfs ramdisk.img 0x01f00000
 gpu_mem=${GPU_MEM}
 
-# Display: 720p HDMI, 32-bit firmware framebuffer (/dev/graphics/fb0, software GLES)
-hdmi_force_hotplug=1
-hdmi_drive=2
-hdmi_group=1
-hdmi_mode=4
-disable_overscan=1
-framebuffer_width=1280
-framebuffer_height=720
-framebuffer_depth=32
+${DISPLAY_CFG}
 
 # Audio / buses
 dtparam=audio=on
@@ -90,7 +92,7 @@ enable_uart=1
 EOF
 
 # one line, no trailing junk
-printf '%s\n' "initrd=0x01f00000 dwc_otg.lpm_enable=0 console=serial0,115200 no_console_suspend root=/dev/ram0 elevator=noop rootwait androidboot.hardware=rpi3 androidboot.selinux=permissive" \
+printf '%s\n' "initrd=0x01f00000 dwc_otg.lpm_enable=0 console=serial0,115200 no_console_suspend root=/dev/ram0 elevator=noop rootwait androidboot.hardware=rpi3 androidboot.selinux=permissive${VIDEO}" \
   | sudo tee "$B/cmdline.txt" >/dev/null
 
 sync

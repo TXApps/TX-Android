@@ -38,6 +38,11 @@ jobs:
           sudo apt-get install -y -qq qemu-system-arm flex bison libssl-dev bc gcc-9 gcc-9-arm-linux-gnueabihf gcc-arm-linux-gnueabihf cpio file socat python3-pil >/dev/null
           qemu-system-arm --version | head -1
           git clone -q --depth 1 -b rpi-4.14.y https://github.com/raspberrypi/linux ksrc
+          # minigbm picks the RENDER node; virtio-gpu (no virgl) can only create dumb buffers on the card node
+          # (EACCES on a render node). A Pi's vc4 allocates through its own BO ioctls, so this is QEMU-only.
+          grep -n "DRIVER_RENDER" ksrc/drivers/gpu/drm/virtio/virtgpu_drv.c || true
+          sed -i 's/ | DRIVER_RENDER//; s/DRIVER_RENDER | //; s/DRIVER_RENDER//' ksrc/drivers/gpu/drm/virtio/virtgpu_drv.c
+          grep -n "driver_features\|DRIVER_" ksrc/drivers/gpu/drm/virtio/virtgpu_drv.c | head
           sed -i 's|^#error New address family defined, please update secclass_map\.|/* guard disabled */|' ksrc/security/selinux/include/classmap.h
           cat > virt.fragment <<'EOF'
           # not LPAE: the Android fragment wants the 3G/1G split and mmap_rnd_bits=16
@@ -69,7 +74,7 @@ jobs:
         run: |
           git clone -q --depth 1 -b oreo-mr1-1.2-iot-release https://android.googlesource.com/platform/external/minigbm mg || true
           ls mg 2>/dev/null | head -50
-          echo "--- driver name matching"; grep -n "drm_version\|name, \"\|strcmp\|DRIVER\|virtio\|dumb\|vgem" mg/drv.c mg/gbm_helpers.c mg/*.c 2>/dev/null | head -40
+          echo "--- driver name matching"; grep -rn "renderD\|/dev/dri\|card%d" mg/cros_gralloc mg/*.c 2>/dev/null | head -20
 
       - name: Unpack the image, build debug ramdisk (vda fstab + logcat to kernel log)
         run: |

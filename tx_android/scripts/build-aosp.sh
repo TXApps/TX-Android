@@ -32,6 +32,17 @@ lunch "${PRODUCT}-${VARIANT}"
 # system + vendor partitions and the ramdisk that the Pi firmware boots next to the kernel
 # WITH_DEXPREOPT=false: the host dex2oatd cannot load the boot image it just built inside the container
 # ("ANDROID_DATA not set and /data does not exist"). Without preopt the device compiles on first boot.
+# android-rpi wiki "Use HAL_PIXEL_FORMAT_BGRA_8888": KMS drivers accept ARGB8888 (BGRA), not ABGR8888 (RGBA);
+# eglApi.cpp must create window surfaces / client buffers as BGRA_8888 (two places).
+EGL=frameworks/native/opengl/libs/EGL/eglApi.cpp
+if [ -f "$EGL" ] && ! grep -q TX_BGRA "$EGL"; then
+  n=$(grep -c "format = HAL_PIXEL_FORMAT_RGBA_8888;" "$EGL" || true)
+  echo "TX_BGRA: $n occurrence(s) in $EGL"
+  [ "$n" -ge 1 ] || { echo "ERROR: BGRA patch target not found in $EGL" >&2; exit 1; }
+  sed -i 's/format = HAL_PIXEL_FORMAT_RGBA_8888;/format = HAL_PIXEL_FORMAT_BGRA_8888; \/\/ TX_BGRA/' "$EGL"
+  grep -n TX_BGRA "$EGL"
+fi
+
 {  # Display stack: minigbm gralloc + drm_hwcomposer (HWC2); software GLES stays SwiftShader
   # drm_hwcomposer compiles its generic importer for every backend and includes <gralloc_handle.h>, a header no 8.1 repo ships.
   # With BUFFER_IMPORTER=minigbm the importer is never used, so a minimal header is enough to compile.

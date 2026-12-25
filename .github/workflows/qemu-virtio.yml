@@ -132,29 +132,37 @@ jobs:
             -device virtio-gpu-pci \
             -serial file:serial.log &
           QP=$!
-          T=${{ inputs.seconds }}
-          sleep $((T*60/100)); echo "screendump /tmp/s1.ppm" | socat - UNIX-CONNECT:/tmp/mon >/dev/null || true
-          sleep $((T*30/100)); echo "screendump /tmp/s2.ppm" | socat - UNIX-CONNECT:/tmp/mon >/dev/null || true
+          n=0
+          while kill -0 $QP 2>/dev/null; do
+            sleep 120
+            echo "screendump /tmp/sc_$(printf %03d $n).ppm" | socat - UNIX-CONNECT:/tmp/mon >/dev/null || true
+            n=$((n+1))
+          done
           wait $QP || echo "qemu exit: $?"
           wc -l serial.log
 
-      - name: Screen (ASCII render of the virtio-gpu scanout)
+      - name: Screenshots (stats + JPEGs as base64 in the log)
         if: always()
         run: |
-          for f in /tmp/s1.ppm /tmp/s2.ppm; do
-            [ -f $f ] || { echo "no $f"; continue; }
-            echo "=============== $f"
-            python3 - "$f" <<'PY'
-          import sys
+          python3 - <<'PY'
+          import glob,base64,io
           from PIL import Image
-          im=Image.open(sys.argv[1]).convert("RGB"); print(im.size)
-          px=im.getdata(); n=len(px); nz=sum(1 for p in px if p!=(0,0,0)); print("non-black pixels: %.1f%%"%(100.0*nz/n))
           from collections import Counter
-          print("top colors:",Counter(im.resize((64,64)).getdata()).most_common(4))
-          g=im.convert("L").resize((100,30)); ch=" .:-=+*#%@"
-          for y in range(30): print("".join(ch[g.getpixel((x,y))*9//255] for x in range(100)))
+          fs=sorted(glob.glob("/tmp/sc_*.ppm")); print("screenshots:",len(fs))
+          out=[]
+          for f in fs:
+              im=Image.open(f).convert("RGB"); sm=im.resize((128,96))
+              px=list(sm.getdata()); nz=100.0*sum(1 for p in px if p!=(0,0,0))/len(px)
+              cols=len(set((r//16,g//16,b//16) for r,g,b in px))
+              print(f, im.size, "nonblack %.1f%%"%nz, "colors",cols); out.append((f,im,cols))
+          # the busiest frames (most colors) are the UI; also the last frame
+          pick=sorted(out,key=lambda t:-t[2])[:2]
+          if out and out[-1] not in pick: pick.append(out[-1])
+          for f,im,cols in pick:
+              b=io.BytesIO(); im.resize((800,600)).save(b,"JPEG",quality=72)
+              print("JPEGB64 %s %d"%(f.split('/')[-1],len(b.getvalue())))
+              print("B64START"+base64.b64encode(b.getvalue()).decode()+"B64END")
           PY
-          done
 
       - name: Display stack in the logs
         if: always()

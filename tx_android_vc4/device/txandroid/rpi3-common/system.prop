@@ -3,6 +3,8 @@ ro.rfkilldisabled=1
 
 # Display / graphics (ro.hardware.egl / gralloc / hwcomposer are set per GPU mode in device-common.mk)
 ro.opengles.version=131072
+# Same as the android-rpi / Lineage Pi device tree: force the 720p KMS mode (the GPU/CMA budget is sized for it)
+debug.drm.mode.force=1280x720
 ro.sf.lcd_density=160
 
 # GPS

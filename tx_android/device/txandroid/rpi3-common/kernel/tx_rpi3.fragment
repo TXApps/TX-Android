@@ -140,10 +140,27 @@ CONFIG_BT_HCIUART=y
 CONFIG_BT_HCIUART_H4=y
 CONFIG_BT_HCIUART_BCM=y
 
-# --- Display: legacy firmware framebuffer (/dev/graphics/fb0) for gralloc.default
+# --- Display: VC4 KMS (drm_hwcomposer + minigbm) -> /dev/dri/card0
+# The vc4-kms-v3d overlay disables the firmware "fb" node, so the legacy fbdev driver only binds when the
+# overlay is NOT applied (fallback; the blinking-cursor screen).
 CONFIG_FB=y
 CONFIG_FB_BCM2708=y
 CONFIG_FRAMEBUFFER_CONSOLE=y
+# VC4 prerequisites, all built in (=y) so it probes at boot without modules
+CONFIG_DRM=y
+CONFIG_DRM_KMS_HELPER=y
+CONFIG_DRM_VC4=y
+CONFIG_DRM_FBDEV_EMULATION=n
+CONFIG_RASPBERRYPI_FIRMWARE=y
+CONFIG_RASPBERRYPI_POWER=y
+CONFIG_BCM2835_MBOX=y
+CONFIG_CLK_BCM2835=y
+CONFIG_I2C=y
+CONFIG_I2C_BCM2835=y
+CONFIG_CMA=y
+CONFIG_DMA_CMA=y
+CONFIG_SND=y
+CONFIG_SND_SOC=y
 
 # --- Input / USB
 CONFIG_INPUT_EVDEV=y

@@ -1,0 +1,17 @@
+name: Probe minigbm (why "Failed to initialize driver" on the Pi)
+on: workflow_dispatch
+jobs:
+  probe:
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Clone minigbm (oreo-mr1-1.2-iot-release)
+        run: git clone -q --depth 1 -b oreo-mr1-1.2-iot-release https://android.googlesource.com/platform/external/minigbm mg && ls mg mg/cros_gralloc
+      - name: Android.mk
+        run: cat mg/Android.mk
+      - name: Backend selection (drv.c)
+        run: grep -n "DRV_\|backend_\|drmGetVersion\|name" mg/drv.c | head -80
+      - name: cros_gralloc driver init
+        run: |
+          grep -n "init\|renderD\|drmOpen\|open(\|drv_create\|vgem\|return" mg/cros_gralloc/cros_gralloc_driver.cc | head -80
+      - name: vc4 backend
+        run: cat mg/vc4.c

@@ -45,6 +45,16 @@ if [ -f "$EGL" ] && ! grep -q TX_BGRA "$EGL"; then
   grep -n TX_BGRA "$EGL"
 fi
 
+# drm_hwcomposer Init() runs CreateDisplayPipe() on every connector. The Pi's Composite-1 (VEC) connector is neither
+# internal nor external, gets display -1 and fails with -ENODEV, so the composer service never registers (log: "Failed
+# CreateDisplayPipe 43 with -19", SurfaceFlinger waits for IComposer forever). Skip connectors without a display number.
+DHC=external/drm_hwcomposer/drmdevice.cpp
+if [ -f "$DHC" ] && ! grep -q TX_SKIP_NODISPLAY "$DHC"; then
+  perl -0pi -e 's/(for \(auto &conn : connectors_\) \{\n)(\s+ret = CreateDisplayPipe\(conn\.get\(\)\);)/$1    if (conn->display() < 0) continue; \/\/ TX_SKIP_NODISPLAY\n$2/' "$DHC"
+  grep -c TX_SKIP_NODISPLAY "$DHC" | grep -qx 1 || { echo "ERROR: drm_hwcomposer patch not applied" >&2; exit 1; }
+  grep -n -B1 -A2 TX_SKIP_NODISPLAY "$DHC"
+fi
+
 # minigbm (oreo-mr1-1.2-iot) only defines DRV_I915/DRV_MESON from BOARD_GPU_DRIVERS: vc4.c is wrapped in #ifdef DRV_VC4,
 # so without this the vc4 backend is not compiled in and gralloc fails with "Failed to initialize driver" on the Pi.
 MGM=external/minigbm/Android.mk

@@ -33,13 +33,15 @@ lunch "${PRODUCT}-${VARIANT}"
 # WITH_DEXPREOPT=false: the host dex2oatd cannot load the boot image it just built inside the container
 # ("ANDROID_DATA not set and /data does not exist"). Without preopt the device compiles on first boot.
 # android-rpi wiki "Use HAL_PIXEL_FORMAT_BGRA_8888": KMS drivers accept ARGB8888 (BGRA), not ABGR8888 (RGBA);
-# eglApi.cpp must create window surfaces / client buffers as BGRA_8888 (two places).
+# eglApi.cpp must create window surfaces / client buffers as BGRA_8888 (one place in 8.1 plus the RGBX no-alpha case).
 EGL=frameworks/native/opengl/libs/EGL/eglApi.cpp
 if [ -f "$EGL" ] && ! grep -q TX_BGRA "$EGL"; then
   n=$(grep -c "format = HAL_PIXEL_FORMAT_RGBA_8888;" "$EGL" || true)
   echo "TX_BGRA: $n occurrence(s) in $EGL"
   [ "$n" -ge 1 ] || { echo "ERROR: BGRA patch target not found in $EGL" >&2; exit 1; }
   sed -i 's/format = HAL_PIXEL_FORMAT_RGBA_8888;/format = HAL_PIXEL_FORMAT_BGRA_8888; \/\/ TX_BGRA/' "$EGL"
+  # no-alpha window configs pick RGBX_8888 -> minigbm XBGR8888, which the vc4 backend does not support either
+  sed -i 's/format = HAL_PIXEL_FORMAT_RGBX_8888;/format = HAL_PIXEL_FORMAT_BGRA_8888; \/\/ TX_BGRA/' "$EGL"
   grep -n TX_BGRA "$EGL"
 fi
 

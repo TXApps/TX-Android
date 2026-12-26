@@ -6,7 +6,7 @@ jobs:
     steps:
       - name: drmdevice.cpp
         run: |
-          git clone -q --depth 1 -b oreo-mr1-1.2-iot-release https://android.googlesource.com/platform/external/drm_hwcomposer dh
-          grep -n "CreateDisplayPipe\|set_display\|display()\|built_in\|num_displays\|return ret\|primary" dh/drm/drmdevice.cpp | head -60
-          echo ----; sed -n '/int DrmDevice::Init/,/^}/p' dh/drm/drmdevice.cpp | head -200
-          echo ----; sed -n '/int DrmDevice::CreateDisplayPipe/,/^}/p' dh/drm/drmdevice.cpp
+          git clone -q --depth 1 -b oreo-mr1-1.2-iot-release https://android.googlesource.com/platform/external/drm_hwcomposer dh; F=$(find dh -name drmdevice.cpp); echo $F
+          F=$(find dh -name drmdevice.cpp); grep -n "CreateDisplayPipe\|set_display\|display()\|built_in\|num_displays\|return ret\|primary" $F | head -60
+          F=$(find dh -name drmdevice.cpp); echo ----; sed -n '/int DrmDevice::Init/,/^}/p' $F | head -200
+          F=$(find dh -name drmdevice.cpp); echo ----; sed -n '/int DrmDevice::CreateDisplayPipe/,/^}/p' $F

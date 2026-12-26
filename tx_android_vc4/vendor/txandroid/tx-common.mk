@@ -12,3 +12,8 @@ PRODUCT_COPY_FILES += \
 PRODUCT_COPY_FILES += \
     $(call find-copy-subdir-files,*.ko,$(TX_VENDOR)/modules,vendor/lib/modules) \
     $(call find-copy-subdir-files,*,$(TX_VENDOR)/firmware,vendor/firmware)
+
+# Wi-Fi firmware also goes into the ramdisk (/lib/firmware/brcm), where the kernel's direct firmware loader looks first.
+# This is how the android-rpi / Lineage Pi trees ship it, and it also makes a built-in brcmfmac possible.
+PRODUCT_COPY_FILES += \
+    $(call find-copy-subdir-files,brcmfmac*,$(TX_VENDOR)/firmware,root/lib/firmware)

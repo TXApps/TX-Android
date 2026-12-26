@@ -1,14 +1,12 @@
-name: Probe format mapping (eglApi + minigbm gralloc)
+name: Probe drm_hwcomposer Init
 on: workflow_dispatch
 jobs:
   probe:
     runs-on: ubuntu-22.04
     steps:
-      - name: eglApi.cpp window format selection
+      - name: drmdevice.cpp
         run: |
-          curl -fsSL "https://android.googlesource.com/platform/frameworks/native/+/refs/tags/android-8.1.0_r81/opengl/libs/EGL/eglApi.cpp?format=TEXT" | base64 -d | sed -n 625,670p
-      - name: minigbm HAL format -> DRM format
-        run: |
-          git clone -q --depth 1 -b oreo-mr1-1.2-iot-release https://android.googlesource.com/platform/external/minigbm mg
-          grep -n -B2 -A30 "cros_gralloc_convert_format" mg/cros_gralloc/cros_gralloc_helpers.cc | head -70
-          echo "--- vc4 backend formats"; grep -n "DRM_FORMAT" mg/vc4.c
+          git clone -q --depth 1 -b oreo-mr1-1.2-iot-release https://android.googlesource.com/platform/external/drm_hwcomposer dh
+          grep -n "CreateDisplayPipe\|set_display\|display()\|built_in\|num_displays\|return ret\|primary" dh/drm/drmdevice.cpp | head -60
+          echo ----; sed -n '/int DrmDevice::Init/,/^}/p' dh/drm/drmdevice.cpp | head -200
+          echo ----; sed -n '/int DrmDevice::CreateDisplayPipe/,/^}/p' dh/drm/drmdevice.cpp

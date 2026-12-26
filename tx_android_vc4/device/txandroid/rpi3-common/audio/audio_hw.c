@@ -22,6 +22,8 @@
 #include <pthread.h>
 #include <stdint.h>
 #include <sys/time.h>
+#include <stdio.h>
+#include <string.h>
 #include <stdlib.h>
 
 #include <cutils/log.h>
@@ -41,8 +43,53 @@
 #include <audio_effects/effect_aec.h>
 
 
-#define CARD_OUT 0
-#define PORT_CODEC 1
+/* The card numbers on the Pi depend on probe order (KMS puts vc4-hdmi first, bcm2835 ALSA second), so the output
+ * is looked up by name at open time instead of being hardcoded to card 0 / device 1 (pcmC0D1p does not exist). */
+static int g_card = 0;
+static int g_port = 0;
+
+static int find_card(const char *name)
+{
+    char line[256];
+    int found = -1;
+    FILE *f = fopen("/proc/asound/cards", "r");
+    if (!f)
+        return -1;
+    while (fgets(line, sizeof(line), f)) {
+        int idx;
+        if (sscanf(line, " %d [", &idx) == 1 && strstr(line, name)) {
+            found = idx;
+            break;
+        }
+    }
+    fclose(f);
+    return found;
+}
+
+static struct pcm_params *pick_output(void)
+{
+    /* HDMI (vc4-hdmi), then the analog/HDMI bcm2835 ALSA card; device 0 first, then 1 */
+    static const char *names[] = { "vc4-hdmi", "bcm2835 ALSA" };
+    for (unsigned i = 0; i < sizeof(names) / sizeof(names[0]); i++) {
+        int card = find_card(names[i]);
+        if (card < 0)
+            continue;
+        for (int port = 0; port < 2; port++) {
+            struct pcm_params *pp = pcm_params_get(card, port, PCM_OUT);
+            if (pp) {
+                g_card = card;
+                g_port = port;
+                ALOGI("audio output: card %d device %d (%s)", card, port, names[i]);
+                return pp;
+            }
+        }
+    }
+    ALOGE("no usable ALSA playback device found");
+    return NULL;
+}
+
+#define CARD_OUT g_card
+#define PORT_CODEC g_port
 /* Minimum granularity - Arbitrary but small value */
 #define CODEC_BASE_FRAME_COUNT 32
 
@@ -78,6 +125,7 @@ struct alsa_stream_out {
     struct pcm_config config;
     struct pcm *pcm;
     bool unavailable;
+    bool use_mmap;
     int standby;
     struct alsa_audio_device *dev;
     int write_threshold;
@@ -100,7 +148,14 @@ static int start_output_stream(struct alsa_stream_out *out)
     out->config.start_threshold = PLAYBACK_PERIOD_START_THRESHOLD * PERIOD_SIZE;
     out->config.avail_min = PERIOD_SIZE;
 
+    out->use_mmap = true;
     out->pcm = pcm_open(CARD_OUT, PORT_CODEC, PCM_OUT | PCM_MMAP | PCM_NOIRQ | PCM_MONOTONIC, &out->config);
+    if (!pcm_is_ready(out->pcm)) {
+        ALOGW("mmap open failed (%s), retrying without mmap", pcm_get_error(out->pcm));
+        pcm_close(out->pcm);
+        out->use_mmap = false;
+        out->pcm = pcm_open(CARD_OUT, PORT_CODEC, PCM_OUT | PCM_MONOTONIC, &out->config);
+    }
 
     if (!pcm_is_ready(out->pcm)) {
         ALOGE("cannot open pcm_out driver: %s", pcm_get_error(out->pcm));
@@ -264,7 +319,8 @@ static ssize_t out_write(struct audio_stream_out *stream, const void* buffer,
 
     pthread_mutex_unlock(&adev->lock);
 
-    ret = pcm_mmap_write(out->pcm, buffer, out_frames * frame_size);
+    ret = out->use_mmap ? pcm_mmap_write(out->pcm, buffer, out_frames * frame_size)
+                        : pcm_write(out->pcm, buffer, out_frames * frame_size);
     if (ret == 0) {
         out->written += out_frames;
     }
@@ -431,9 +487,10 @@ static int adev_open_output_stream(struct audio_hw_device *dev,
     struct pcm_params *params;
     int ret = 0;
 
-    params = pcm_params_get(CARD_OUT, PORT_CODEC, PCM_OUT);
+    params = pick_output();
     if (!params)
         return -ENOSYS;
+    pcm_params_free(params);
 
     out = (struct alsa_stream_out *)calloc(1, sizeof(struct alsa_stream_out));
     if (!out)

@@ -92,7 +92,7 @@ enable_uart=1
 EOF
 
 # one line, no trailing junk
-printf '%s\n' "initrd=0x01f00000 dwc_otg.lpm_enable=0 console=serial0,115200 no_console_suspend root=/dev/ram0 elevator=noop rootwait androidboot.hardware=rpi3 androidboot.selinux=permissive${VIDEO}" \
+printf '%s\n' "initrd=0x01f00000 dwc_otg.lpm_enable=0 console=serial0,115200 no_console_suspend root=/dev/ram0 elevator=noop rootwait androidboot.hardware=rpi3 androidboot.selinux=permissive firmware_class.path=/vendor/firmware${VIDEO}" \
   | sudo tee "$B/cmdline.txt" >/dev/null
 
 sync

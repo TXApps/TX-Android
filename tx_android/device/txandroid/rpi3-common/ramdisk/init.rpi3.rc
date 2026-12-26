@@ -19,6 +19,16 @@ on post-fs-data
     # Set indication (checked by vold) that we have finished this action
     setprop vold.post_fs_data_done 1
 
+    # Bluetooth (as in the android-rpi / Lineage Pi tree): the vendor lib toggles the controller through rfkill
+    chmod 0660 /sys/class/rfkill/rfkill0/state
+    chown bluetooth bluetooth /sys/class/rfkill/rfkill0/state
+    chown bluetooth bluetooth /sys/class/rfkill/rfkill0/type
+
+    # Directories used by the Wi-Fi subsystem (same as the android-rpi / Lineage Pi tree)
+    mkdir /data/misc/wifi 0770 wifi wifi
+    mkdir /data/misc/wifi/sockets 0770 wifi wifi
+    mkdir /data/misc/dhcp 0770 dhcp wifi
+
     # Wi-Fi driver (brcmfmac is a module in the TX kernel; cfg80211 is built in)
     insmod /vendor/lib/modules/brcmutil.ko
     insmod /vendor/lib/modules/brcmfmac.ko

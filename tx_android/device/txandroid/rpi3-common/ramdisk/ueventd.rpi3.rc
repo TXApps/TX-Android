@@ -1,4 +1,5 @@
 /dev/ttyAMA0              0660   bluetooth  bluetooth
+/dev/rfkill               0660   bluetooth  bluetooth
 /dev/ttyACM0              0660   system     radio
 # GPU (VC4 builds): DRM card + render node
 /dev/dri/*                 0666   root       graphics

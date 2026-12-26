@@ -1,17 +1,14 @@
-name: Probe minigbm (why "Failed to initialize driver" on the Pi)
+name: Probe libdrm headers for minigbm vc4 backend
 on: workflow_dispatch
 jobs:
   probe:
     runs-on: ubuntu-22.04
     steps:
-      - name: Clone minigbm (oreo-mr1-1.2-iot-release)
-        run: git clone -q --depth 1 -b oreo-mr1-1.2-iot-release https://android.googlesource.com/platform/external/minigbm mg && ls mg mg/cros_gralloc
-      - name: Android.mk
-        run: cat mg/Android.mk
-      - name: Backend selection (drv.c)
-        run: grep -n "DRV_\|backend_\|drmGetVersion\|name" mg/drv.c | head -80
-      - name: cros_gralloc driver init
+      - name: libdrm at android-8.1.0_r81 has vc4_drm.h?
         run: |
-          grep -n "init\|renderD\|drmOpen\|open(\|drv_create\|vgem\|return" mg/cros_gralloc/cros_gralloc_driver.cc | head -80
-      - name: vc4 backend
-        run: cat mg/vc4.c
+          git clone -q --depth 1 -b android-8.1.0_r81 https://android.googlesource.com/platform/external/libdrm ld
+          find ld -name "vc4_drm.h"; echo "--- Android.mk includes"; grep -n "include\|EXPORT" ld/Android.mk | head -20
+      - name: other headers vc4.c needs
+        run: |
+          git clone -q --depth 1 -b oreo-mr1-1.2-iot-release https://android.googlesource.com/platform/external/minigbm mg
+          grep -n "#include" mg/vc4.c mg/drv_priv.h mg/helpers.h | head -30; grep -n "drv_modify_linear_combinations\|drv_add_combinations\|BO_USE_RENDER_MASK" mg/*.h | head

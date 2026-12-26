@@ -69,6 +69,7 @@ hdmi_force_hotplug=1
 framebuffer_width=1280
 framebuffer_height=720
 mask_gpu_interrupt0=0x400
+config_hdmi_boost=5
 hdmi_drive=2
 disable_overscan=1
 hdmi_group=2
@@ -91,6 +92,7 @@ ${DISPLAY_CFG}
 # Audio / buses
 dtparam=audio=on
 dtparam=i2c_arm=on
+dtparam=i2c1=on
 dtparam=spi=on
 
 # Serial console (Bluetooth keeps the PL011 on Pi 3 / Zero 2 W)

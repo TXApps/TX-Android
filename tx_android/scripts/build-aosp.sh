@@ -43,6 +43,15 @@ if [ -f "$EGL" ] && ! grep -q TX_BGRA "$EGL"; then
   grep -n TX_BGRA "$EGL"
 fi
 
+# minigbm (oreo-mr1-1.2-iot) only defines DRV_I915/DRV_MESON from BOARD_GPU_DRIVERS: vc4.c is wrapped in #ifdef DRV_VC4,
+# so without this the vc4 backend is not compiled in and gralloc fails with "Failed to initialize driver" on the Pi.
+MGM=external/minigbm/Android.mk
+if [ -f "$MGM" ] && ! grep -q TX_DRV_VC4 "$MGM"; then
+  awk '/^include \$\(CLEAR_VARS\)/ && !d {print "# TX_DRV_VC4\nifneq ($(filter vc4, $(BOARD_GPU_DRIVERS)),)\nMINIGBM_CPPFLAGS += -DDRV_VC4\nMINIGBM_CFLAGS += -DDRV_VC4\nendif\n"; d=1} {print}' "$MGM" > "$MGM.tx" && mv "$MGM.tx" "$MGM"
+  grep -n -B1 -A3 TX_DRV_VC4 "$MGM"
+  grep -q "DRV_VC4" "$MGM" || { echo "ERROR: DRV_VC4 patch failed" >&2; exit 1; }
+fi
+
 {  # Display stack: minigbm gralloc + drm_hwcomposer (HWC2); software GLES stays SwiftShader
   # drm_hwcomposer compiles its generic importer for every backend and includes <gralloc_handle.h>, a header no 8.1 repo ships.
   # With BUFFER_IMPORTER=minigbm the importer is never used, so a minimal header is enough to compile.

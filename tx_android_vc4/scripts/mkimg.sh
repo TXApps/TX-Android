@@ -68,6 +68,9 @@ sudo cp "$PRODUCT_OUT/ramdisk.img" "$B/ramdisk.img"
 hdmi_force_hotplug=1
 hdmi_drive=2
 disable_overscan=1
+hdmi_group=2
+hdmi_mode=85
+avoid_warnings=2
 dtoverlay=vc4-kms-v3d,cma-${CMA}"
 sudo mkdir -p "$B/overlays"
 sudo cp "$KOUT/arch/arm/boot/dts/overlays/vc4-kms-v3d.dtbo" "$B/overlays/"

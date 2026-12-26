@@ -1,13 +1,14 @@
-name: Probe eglApi.cpp formats (8.1)
+name: Probe format mapping (eglApi + minigbm gralloc)
 on: workflow_dispatch
 jobs:
   probe:
     runs-on: ubuntu-22.04
     steps:
-      - name: HAL_PIXEL_FORMAT uses in eglApi.cpp (android-8.1.0_r81)
+      - name: eglApi.cpp window format selection
         run: |
-          curl -fsSL "https://android.googlesource.com/platform/frameworks/native/+/refs/tags/android-8.1.0_r81/opengl/libs/EGL/eglApi.cpp?format=TEXT" | base64 -d > eglApi.cpp
-          wc -l eglApi.cpp
-          grep -n "HAL_PIXEL_FORMAT\|eglCreateNativeClientBufferANDROID\|native_client_buffer" eglApi.cpp
-          echo "--- context of every RGBA/BGRA use"
-          grep -n -B6 -A3 "HAL_PIXEL_FORMAT_RGBA_8888\|HAL_PIXEL_FORMAT_BGRA_8888" eglApi.cpp | head -80
+          curl -fsSL "https://android.googlesource.com/platform/frameworks/native/+/refs/tags/android-8.1.0_r81/opengl/libs/EGL/eglApi.cpp?format=TEXT" | base64 -d | sed -n 625,670p
+      - name: minigbm HAL format -> DRM format
+        run: |
+          git clone -q --depth 1 -b oreo-mr1-1.2-iot-release https://android.googlesource.com/platform/external/minigbm mg
+          grep -n -B2 -A30 "cros_gralloc_convert_format" mg/cros_gralloc/cros_gralloc_helpers.cc | head -70
+          echo "--- vc4 backend formats"; grep -n "DRM_FORMAT" mg/vc4.c

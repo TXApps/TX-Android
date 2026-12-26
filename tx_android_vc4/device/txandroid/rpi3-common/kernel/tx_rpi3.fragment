@@ -226,3 +226,11 @@ CONFIG_NETFILTER_XT_TARGET_CLASSIFY=y
 CONFIG_NETFILTER_XT_TARGET_CT=y
 CONFIG_NETFILTER_XT_TARGET_TRACE=y
 CONFIG_NETFILTER_XT_TARGET_CHECKSUM=y
+
+# ALSA card for audio.primary.rpi3 (tinyalsa card 0). Without it pcm_params_get() fails and the HAL returns -ENOSYS
+# ("Failed to open primary output"). bcm2835 audio needs VCHIQ; both names listed, unknown ones are dropped by olddefconfig.
+CONFIG_SND_ARM=y
+CONFIG_BCM_VIDEOCORE=y
+CONFIG_BCM2835_VCHIQ=y
+CONFIG_BCM2708_VCHIQ=y
+CONFIG_SND_BCM2835=y

@@ -12,7 +12,9 @@ while [ $i -lt 40 ]; do
     echo "=== ls -l /dev/dri (card0 must be here)"; ls -l /dev/dri 2>&1
     echo "=== /sys/class/drm"; ls /sys/class/drm 2>&1
     echo "=== connector status"; for s in /sys/class/drm/card*-*/status; do echo "$s: $(cat $s 2>&1)"; done
-    echo "=== dmesg vc4/drm/fb/cma"; dmesg | grep -iE "vc4|drm|fb0|bcm2708|cma|hdmi" | tail -60
+    echo "=== kernel log (vc4/drm/fb/cma/brcm/mmc/snd/firmware)"; (dmesg 2>/dev/null || timeout 3 cat /dev/kmsg 2>&1) | grep -iE "vc4|drm|fb0|bcm2708|cma|hdmi|brcm|mmc|sdio|snd|alsa|firmware|cfg80211|wlan" | tail -80
+    echo "=== Wi-Fi: modules / net / firmware"; cat /proc/modules 2>&1; ls /sys/class/net 2>&1; ls -l /vendor/lib/modules 2>&1; ls -lR /vendor/firmware /system/etc/firmware /lib/firmware 2>&1 | head -30; getprop | grep -iE "wifi|wlan|init.svc.(wpa|wificond)"
+    echo "=== audio"; cat /proc/asound/cards 2>&1; ls -l /dev/snd 2>&1
     echo "=== processes"; ps -A | grep -E "surfaceflinger|composer|allocator|netd|system_server|bootanim"
     echo "=== logcat (last 500)"; logcat -d -v threadtime -b all 2>&1 | tail -500
   } > $M/txlog/tx.log.tmp 2>&1

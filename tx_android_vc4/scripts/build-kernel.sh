@@ -40,6 +40,7 @@ need_m="BRCMFMAC BRCMUTIL"
 bad=0
 grep -q "^CONFIG_ARCH_MMAP_RND_BITS=16" "$OUT/.config" && echo "  [ok]      CONFIG_ARCH_MMAP_RND_BITS=16" || { echo "  [MISSING] CONFIG_ARCH_MMAP_RND_BITS=16"; bad=1; }
 for s in $need_y; do grep -q "^CONFIG_${s}=[y1]" "$OUT/.config" && echo "  [ok]      CONFIG_${s}=y" || { echo "  [MISSING] CONFIG_${s}=y"; bad=1; }; done
+echo "  audio/wifi symbols:"; grep -E "^CONFIG_(SND_BCM2835|SND_ARM|BCM2835_VCHIQ|BCM2708_VCHIQ|BCM_VIDEOCORE|BRCMFMAC|BRCMUTIL)=" "$OUT/.config" || echo "  [WARN audio] no bcm2835 audio symbols in .config"
 for s in $need_m; do grep -q "^CONFIG_${s}=m" "$OUT/.config" && echo "  [ok]      CONFIG_${s}=m" || { echo "  [MISSING] CONFIG_${s}=m"; bad=1; }; done
 grep -q "^CONFIG_ANDROID_BINDER_IPC_32BIT=y" "$OUT/.config" && { echo "  [WRONG]   CONFIG_ANDROID_BINDER_IPC_32BIT must be off for Android 8"; bad=1; }
 grep -q '^CONFIG_ANDROID_BINDER_DEVICES=.*hwbinder' "$OUT/.config" || { echo "  [WRONG]   binder devices must include hwbinder,vndbinder"; bad=1; }

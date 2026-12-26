@@ -1,14 +1,13 @@
-name: Probe libdrm headers for minigbm vc4 backend
+name: Probe eglApi.cpp formats (8.1)
 on: workflow_dispatch
 jobs:
   probe:
     runs-on: ubuntu-22.04
     steps:
-      - name: libdrm at android-8.1.0_r81 has vc4_drm.h?
+      - name: HAL_PIXEL_FORMAT uses in eglApi.cpp (android-8.1.0_r81)
         run: |
-          git clone -q --depth 1 -b android-8.1.0_r81 https://android.googlesource.com/platform/external/libdrm ld
-          find ld -name "vc4_drm.h"; echo "--- Android.mk includes"; grep -n "include\|EXPORT" ld/Android.mk | head -20
-      - name: other headers vc4.c needs
-        run: |
-          git clone -q --depth 1 -b oreo-mr1-1.2-iot-release https://android.googlesource.com/platform/external/minigbm mg
-          grep -n "#include" mg/vc4.c mg/drv_priv.h mg/helpers.h | head -30; grep -n "drv_modify_linear_combinations\|drv_add_combinations\|BO_USE_RENDER_MASK" mg/*.h | head
+          curl -fsSL "https://android.googlesource.com/platform/frameworks/native/+/refs/tags/android-8.1.0_r81/opengl/libs/EGL/eglApi.cpp?format=TEXT" | base64 -d > eglApi.cpp
+          wc -l eglApi.cpp
+          grep -n "HAL_PIXEL_FORMAT\|eglCreateNativeClientBufferANDROID\|native_client_buffer" eglApi.cpp
+          echo "--- context of every RGBA/BGRA use"
+          grep -n -B6 -A3 "HAL_PIXEL_FORMAT_RGBA_8888\|HAL_PIXEL_FORMAT_BGRA_8888" eglApi.cpp | head -80

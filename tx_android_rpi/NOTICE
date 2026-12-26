@@ -1,0 +1,11 @@
+TX Android
+
+device/txandroid/rpi3-common contains code and configuration derived from
+https://github.com/lineage-rpi/device_brcm_rpi3 (branch lineage-15.1):
+  audio/, gps/, light/, memtrack/, sepolicy/, bluetooth/, overlay/, prebuilt/vendor/, ramdisk/, system.prop
+Copyright (C) The LineageOS Project, The Android Open Source Project, The Android-x86 Open Source Project.
+Licensed under the Apache License, Version 2.0 (original file headers are preserved).
+
+The TX Android additions (product makefiles, kernel fragment, scripts, workflow) are also Apache-2.0.
+The Linux kernel (raspberrypi/linux) is GPL-2.0. Raspberry Pi boot firmware and Broadcom Wi-Fi/Bluetooth
+firmware are fetched at build time from their upstream repositories under their own licenses.

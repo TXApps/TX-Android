@@ -13,6 +13,7 @@ while [ $i -lt 40 ]; do
     echo "=== /sys/class/drm"; ls /sys/class/drm 2>&1
     echo "=== connector status"; for s in /sys/class/drm/card*-*/status; do echo "$s: $(cat $s 2>&1)"; done
     echo "=== HDMI modes"; for m in /sys/class/drm/card*-*/modes; do echo "$m:"; cat $m 2>&1 | head -20; done; echo "=== thermal/cpu"; cat /sys/class/thermal/thermal_zone0/temp /sys/devices/system/cpu/cpu0/cpufreq/scaling_cur_freq 2>&1
+    echo "=== memory (CMA = GPU buffers)"; grep -E "MemTotal|MemFree|MemAvailable|Cma|Swap" /proc/meminfo 2>&1; cat /sys/kernel/debug/cma/*/count /sys/kernel/debug/cma/*/used 2>&1 | head -4
     echo "=== DRM clients (which process is master/authenticated: columns 'master' and 'a')"; cat /sys/kernel/debug/dri/0/clients 2>&1; cat /sys/kernel/debug/dri/0/name 2>&1; ls -lZ /dev/dri 2>&1
     echo "=== gralloc/drm/hwc/EGL lines (first 120 in the logcat buffer)"; logcat -d -v threadtime -b all 2>&1 | grep -E "GRALLOC|Gralloc|gralloc|hwc|HWC|DRM|drm|vc4|EGL|SurfaceFlinger|allocator|composer" | head -120
     echo "=== kernel log (vc4/drm/fb/cma/brcm/mmc/snd/firmware)"; (timeout 5 cat /dev/kmsg 2>&1; dmesg 2>&1) | grep -iE "vc4|drm|fb0|bcm2708|cma|hdmi|brcm|mmc|sdio|snd|alsa|firmware|cfg80211|wlan" | tail -80

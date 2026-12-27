@@ -46,6 +46,11 @@ fi
 # android-rpi graphics stack (local manifest: external/mesa3d fork, external/drm_gralloc, hardware/rpi).
 # hardware/rpi also ships its own audio.primary.rpi3, which would clash with ours (ours picks the ALSA card by name).
 rm -rf hardware/rpi/audio
+# android-rpi names the HAL modules gralloc.$(TARGET_PRODUCT) / hwcomposer.$(TARGET_PRODUCT): their product is called
+# "rpi3", ours is tx_rpi3*, but the HAL loader looks for ro.hardware (= rpi3). Pin the module names.
+grep -rln 'TARGET_PRODUCT' hardware/rpi external/drm_gralloc --include=Android.mk 2>/dev/null | while read -r f; do
+  sed -i 's/\$(TARGET_PRODUCT)/rpi3/g' "$f"; echo "pinned TARGET_PRODUCT -> rpi3 in $f"
+done
 ls hardware/rpi external/drm_gralloc | head -20
 
 {  # android-rpi userspace stack: Mesa (libGLES_mesa), gralloc.rpi3 (libgralloc_drm), hwcomposer.rpi3

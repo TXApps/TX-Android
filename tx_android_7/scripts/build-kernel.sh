@@ -29,6 +29,12 @@ CLASSMAP="$SRC/security/selinux/include/classmap.h"
 sed -i 's|^#error New address family defined, please update secclass_map\.|/* TX Android: guard disabled, newer host glibc reports a larger PF_MAX than 4.14 knows */|' "$CLASSMAP"
 if grep -q '^#error New address family defined' "$CLASSMAP"; then echo "ERROR: could not patch $CLASSMAP"; exit 1; fi
 
+# android-rpi's kernel marks EVERY DRM client as authenticated (upstream: only root). drm_gralloc runs as a normal
+# user and needs GEM_FLINK/GEM_OPEN (DRM_AUTH) on /dev/dri/card0; without this, vc4 buffer allocation fails (-EACCES).
+DRMF="$SRC/drivers/gpu/drm/drm_file.c"
+sed -i 's|priv->authenticated = capable(CAP_SYS_ADMIN);|priv->authenticated = 1; /* TX Android: as android-rpi arpi-4.14.y */|' "$DRMF"
+grep -q 'priv->authenticated = 1; /\* TX Android' "$DRMF" || { echo "ERROR: could not patch $DRMF"; exit 1; }
+
 FRAGS=("$ROOT/device/txandroid/rpi3-common/kernel/tx_rpi3.fragment" "$ROOT/device/txandroid/rpi3-common/kernel/tx_vc4.fragment")
 "${KMAKE[@]}" bcm2709_defconfig
 (cd "$SRC" && scripts/kconfig/merge_config.sh -m -O "$OUT" "$OUT/.config" "${FRAGS[@]}")

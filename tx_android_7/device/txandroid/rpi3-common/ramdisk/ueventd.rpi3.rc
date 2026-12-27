@@ -1,0 +1,4 @@
+/dev/ttyAMA0              0660   bluetooth  net_bt_stack
+/dev/rfkill               0660   bluetooth  net_bt_stack
+/dev/ttyACM0              0660   system     radio
+/dev/dri/*                0666   root       graphics

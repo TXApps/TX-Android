@@ -1,0 +1,18 @@
+# TX Android 7.1 - properties (display/telephony values as in android-rpi nougat-tablet)
+debug.drm.mode.force=1280x720
+ril.function.dataonly=1
+ro.build.selinux=1
+ro.hdmi.device_type=4
+ro.opengles.version=131072
+ro.radio.noril=1
+ro.rfkilldisabled=1
+ro.sf.lcd_density=160
+wifi.interface=wlan0
+
+# GPS
+ro.kernel.android.gps=ttyACM0
+
+# TX Android
+ro.tx.name=TX Android
+ro.tx.version=1.0
+persist.sys.timezone=Europe/Istanbul

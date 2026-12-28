@@ -45,6 +45,16 @@ if [ -f "$EGL" ] && ! grep -q TX_BGRA "$EGL"; then
   grep -n TX_BGRA "$EGL"
 fi
 
+# HAL RGBA_8888/RGBX_8888 map to DRM ABGR8888/XBGR8888 in minigbm, which the vc4 backend cannot allocate (log: "Unsupported
+# combination -- HAL format: 1 ... drv_format: AB24"). The mouse cursor sprite (25x25 RGBA) fails because of it, so no pointer
+# is drawn. Map them to ARGB8888/XRGB8888 (CPU-drawn RGBA content only gets R/B swapped; GPU surfaces are already BGRA above).
+CGH=external/minigbm/cros_gralloc/cros_gralloc_helpers.cc
+if [ -f "$CGH" ] && ! grep -q TX_RGBA_AS_ARGB "$CGH"; then
+  perl -0pi -e 's/(case HAL_PIXEL_FORMAT_RGBA_8888:\s*return )DRM_FORMAT_ABGR8888;/$1DRM_FORMAT_ARGB8888; \/\/ TX_RGBA_AS_ARGB/; s/(case HAL_PIXEL_FORMAT_RGBX_8888:\s*return )DRM_FORMAT_XBGR8888;/$1DRM_FORMAT_XRGB8888; \/\/ TX_RGBA_AS_ARGB/' "$CGH"
+  [ "$(grep -c TX_RGBA_AS_ARGB "$CGH")" = 2 ] || { echo "ERROR: minigbm RGBA patch not applied" >&2; exit 1; }
+  grep -n TX_RGBA_AS_ARGB "$CGH"
+fi
+
 # drm_hwcomposer Init() runs CreateDisplayPipe() on every connector. The Pi's Composite-1 (VEC) connector is neither
 # internal nor external, gets display -1 and fails with -ENODEV, so the composer service never registers (log: "Failed
 # CreateDisplayPipe 43 with -19", SurfaceFlinger waits for IComposer forever). Skip connectors without a display number.

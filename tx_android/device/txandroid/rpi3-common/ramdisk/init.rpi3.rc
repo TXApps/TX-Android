@@ -72,3 +72,15 @@ service txlog_sd /system/bin/sh /vendor/bin/txlog.sh
     disabled
     oneshot
     seclabel u:r:su:s0
+
+# The EDID's preferred mode is 1920x1080 (the video=1280x720 cmdline is ignored by drm_hwcomposer). Render at 720p and let
+# the display hardware scale: 2.25x fewer pixels to composite and 2.25x less CMA for graphics buffers.
+on property:sys.boot_completed=1
+    start tx_wmsize
+
+service tx_wmsize /system/bin/sh -c "wm size | grep -q Override || wm size 1280x720"
+    user root
+    group root
+    disabled
+    oneshot
+    seclabel u:r:su:s0
